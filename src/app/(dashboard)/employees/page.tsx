@@ -8,7 +8,7 @@ const mockEmployees = [
     { id: 2, employeeId: 'TGP-0002', name: 'Maria Santos', email: 'maria.santos@tgp.com.ph', department: 'Operations', position: 'Branch Manager', role: 'admin' as UserRole, type: 'regular', status: 'active', dateHired: 'Jun 01, 2020' },
     { id: 3, employeeId: 'TGP-0003', name: 'Jose Reyes', email: 'jose.reyes@tgp.com.ph', department: 'Sales', position: 'Sales Supervisor', role: 'supervisor' as UserRole, type: 'regular', status: 'active', dateHired: 'Mar 15, 2021' },
     { id: 4, employeeId: 'TGP-0004', name: 'Ana Cruz', email: 'ana.cruz@tgp.com.ph', department: 'Sales', position: 'Pharmacy Assistant', role: 'employee_regular' as UserRole, type: 'regular', status: 'active', dateHired: 'Sep 01, 2022' },
-    { id: 5, employeeId: 'TGP-0005', name: 'Pedro Garcia', email: 'pedro.garcia@tgp.com.ph', department: 'Logistics', position: 'Delivery Staff', role: 'employee_contractual' as UserRole, type: 'contractual', status: 'active', dateHired: 'Nov 01, 2024' },
+    { id: 5, employeeId: 'TGP-0005', name: 'Peter Garcia', email: 'pedro.garcia@tgp.com.ph', department: 'Logistics', position: 'Delivery Staff', role: 'employee_contractual' as UserRole, type: 'contractual', status: 'active', dateHired: 'Nov 01, 2024' },
     { id: 6, employeeId: 'TGP-0006', name: 'Liza Mendoza', email: 'liza.mendoza@tgp.com.ph', department: 'Pharmacy', position: 'Pharmacist', role: 'employee_regular' as UserRole, type: 'regular', status: 'on_leave', dateHired: 'Feb 20, 2019' },
 ];
 
@@ -119,7 +119,7 @@ export default function EmployeesPage() {
                                 <div className="flex items-center gap-2 mb-1">
                                     <h3 className="font-semibold text-foreground truncate">{employee.name}</h3>
                                     <span className={`badge text-xs ${employee.status === 'active' ? 'badge-success' :
-                                            employee.status === 'on_leave' ? 'badge-info' : 'badge-error'
+                                        employee.status === 'on_leave' ? 'badge-info' : 'badge-error'
                                         }`}>
                                         {employee.status === 'on_leave' ? 'Leave' : employee.status}
                                     </span>
