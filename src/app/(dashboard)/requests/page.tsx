@@ -1,367 +1,388 @@
-'use client';
+﻿'use client';
 
-import { useState } from 'react';
-import { useAuth } from '@/contexts/AuthContext';
+import { useState, useEffect, useCallback } from 'react';
+import { useSession } from 'next-auth/react';
+import { useToast } from '@/lib/toast';
 
-type RequestTab = 'all' | 'overtime' | 'cash_advance' | 'salary_loan';
-type RequestType = 'overtime' | 'cash_advance' | 'salary_loan';
-type RequestStatus = 'pending' | 'approved' | 'rejected';
+type RequestTab = 'all' | 'overtime' | 'cash_advance' | 'salary_loan' | 'bale';
+type RequestType = 'overtime' | 'cash_advance' | 'salary_loan' | 'bale';
 
 interface RequestItem {
-    id: number;
-    name: string;
-    type: RequestType;
-    date: string;
-    hours?: number;
-    amount?: number;
-    reason?: string;
-    purpose?: string;
-    loanTerm?: number;
-    interestRate?: number;
-    status: RequestStatus;
-    createdAt: string;
+  id: string;
+  type: RequestType;
+  status: string;
+  data: any;
+  createdAt: string;
+  user: { id: string; employeeId: string; firstName: string; lastName: string; department?: string };
+  reviewedBy?: { firstName: string; lastName: string };
+  reviewedAt?: string;
+  remarks?: string;
 }
 
-const mockRequests: RequestItem[] = [
-    { id: 1, name: 'Juan Dela Cruz', type: 'overtime', date: 'Jan 20, 2026', hours: 3, reason: 'Inventory count', status: 'pending', createdAt: 'Jan 19, 2026' },
-    { id: 2, name: 'Maria Garcia', type: 'cash_advance', date: 'Jan 19, 2026', amount: 5000, purpose: 'Medical emergency', status: 'pending', createdAt: 'Jan 18, 2026' },
-    { id: 3, name: 'Pedro Santos', type: 'salary_loan', date: 'Jan 18, 2026', amount: 20000, purpose: 'Home repair', loanTerm: 6, interestRate: 1, status: 'pending', createdAt: 'Jan 17, 2026' },
-    { id: 4, name: 'Ana Cruz', type: 'overtime', date: 'Jan 17, 2026', hours: 2, reason: 'Month-end closing', status: 'approved', createdAt: 'Jan 16, 2026' },
-    { id: 5, name: 'Jose Reyes', type: 'salary_loan', date: 'Jan 16, 2026', amount: 15000, purpose: 'Tuition fee', loanTerm: 3, interestRate: 1, status: 'approved', createdAt: 'Jan 14, 2026' },
-    { id: 6, name: 'Liza Mendoza', type: 'cash_advance', date: 'Jan 15, 2026', amount: 3000, purpose: 'Bale', status: 'rejected', createdAt: 'Jan 13, 2026' },
-];
+const defaultOtForm = { date: '', hours: '', reason: '' };
+const defaultCaForm = { amount: '', purpose: '', paybackPeriod: '1' };
+const defaultLoanForm = { loanAmount: '', loanTerm: '6', purpose: 'Medical', notes: '' };
+const PAGE_SIZE = 10;
 
 export default function RequestsPage() {
-    const [activeTab, setActiveTab] = useState<RequestTab>('all');
-    const [isModalOpen, setIsModalOpen] = useState(false);
-    const [requestType, setRequestType] = useState<RequestType>('overtime');
-    const { hasPermission } = useAuth();
-    const isAdmin = hasPermission(['super_admin', 'admin', 'supervisor']);
+  const { data: session } = useSession();
+  const { toast } = useToast();
+  const role = session?.user?.role ?? '';
+  const isAdmin = ['super_admin', 'admin', 'supervisor'].includes(role);
 
-    const filteredRequests = mockRequests.filter(r =>
-        activeTab === 'all' || r.type === activeTab
-    );
+  const [activeTab, setActiveTab] = useState<RequestTab>('all');
+  const [requests, setRequests] = useState<RequestItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [stats, setStats] = useState({ pending: 0, approved: 0, rejected: 0 });
+  const [isLoading, setIsLoading] = useState(true);
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [requestType, setRequestType] = useState<RequestType>('overtime');
+  const [otForm, setOtForm] = useState(defaultOtForm);
+  const [caForm, setCaForm] = useState(defaultCaForm);
+  const [loanForm, setLoanForm] = useState(defaultLoanForm);
+  const [submitError, setSubmitError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [loanInterestRate, setLoanInterestRate] = useState(1);
 
-    const getStatusBadge = (status: RequestStatus) => {
-        const styles = {
-            pending: 'badge-warning',
-            approved: 'badge-success',
-            rejected: 'badge-error',
-        };
-        return styles[status];
-    };
+  const fetchRequests = useCallback(async () => {
+    setIsLoading(true);
+    const params = new URLSearchParams();
+    if (activeTab !== 'all') params.set('type', activeTab);
+    params.set('page', String(page));
+    params.set('limit', String(PAGE_SIZE));
 
-    const getTypeBadge = (type: RequestType) => {
-        switch (type) {
-            case 'overtime':
-                return { class: 'badge-info', label: '⏰ Overtime' };
-            case 'cash_advance':
-                return { class: 'badge-warning', label: '💵 Cash Advance' };
-            case 'salary_loan':
-                return { class: 'badge-success', label: '🏦 Salary Loan' };
+    const res = await fetch(`/api/requests?${params}`);
+    const data = await res.json();
+    setRequests(data.requests ?? []);
+    setTotal(data.total ?? 0);
+    setStats(data.stats ?? { pending: 0, approved: 0, rejected: 0 });
+    setIsLoading(false);
+  }, [activeTab, page]);
+
+  useEffect(() => { fetchRequests(); }, [fetchRequests]);
+
+  // Reset page when tab changes
+  useEffect(() => { setPage(1); }, [activeTab]);
+
+  // Fetch loan interest rate from settings once
+  useEffect(() => {
+    fetch('/api/settings')
+      .then((r) => r.json())
+      .then((data) => {
+        if (data.settings?.salaryLoanInterestRate != null) {
+          setLoanInterestRate(Number(data.settings.salaryLoanInterestRate));
         }
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleApprove = async (id: string) => {
+    try {
+      const res = await fetch(`/api/requests/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'approved' }) });
+      const data = await res.json();
+      if (!res.ok) { toast(data.error ?? 'Failed to approve request.', 'error'); return; }
+      toast('Request approved.', 'success');
+      fetchRequests();
+    } catch {
+      toast('Network error. Please try again.', 'error');
+    }
+  };
+
+  const handleReject = async (id: string) => {
+    try {
+      const res = await fetch(`/api/requests/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'rejected' }) });
+      const data = await res.json();
+      if (!res.ok) { toast(data.error ?? 'Failed to reject request.', 'error'); return; }
+      toast('Request rejected.', 'info');
+      fetchRequests();
+    } catch {
+      toast('Network error. Please try again.', 'error');
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitError('');
+    setIsSubmitting(true);
+
+    const payload = (() => {
+      if (requestType === 'overtime') return { type: 'overtime', data: { date: otForm.date, hours: Number(otForm.hours), reason: otForm.reason } };
+      if (requestType === 'cash_advance' || requestType === 'bale') return { type: requestType, data: { amount: Number(caForm.amount), purpose: caForm.purpose, paybackPeriod: Number(caForm.paybackPeriod) } };
+      return { type: 'salary_loan', data: { loanAmount: Number(loanForm.loanAmount), loanTerm: Number(loanForm.loanTerm), purpose: loanForm.purpose, notes: loanForm.notes } };
+    })();
+
+    const res = await fetch('/api/requests', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    const data = await res.json();
+    setIsSubmitting(false);
+
+    if (!res.ok) { setSubmitError(data.error ?? 'Failed to submit request.'); return; }
+
+    setIsModalOpen(false);
+    setOtForm(defaultOtForm);
+    setCaForm(defaultCaForm);
+    setLoanForm(defaultLoanForm);
+    fetchRequests();
+  };
+
+  const getStatusBadge = (status: string) => ({ pending: 'badge-warning', approved: 'badge-success', rejected: 'badge-error' }[status] ?? 'badge-info');
+
+  const getTypeBadge = (type: string) => {
+    const map: Record<string, { class: string; label: string }> = {
+      overtime: { class: 'badge-info', label: '⏰ Overtime' },
+      cash_advance: { class: 'badge-warning', label: '💵 Cash Advance' },
+      salary_loan: { class: 'badge-success', label: '🏦 Salary Loan' },
+      bale: { class: 'badge-warning', label: '💰 Bale' },
     };
+    return map[type] ?? { class: 'badge-info', label: type };
+  };
 
-    const getRequestDetails = (request: RequestItem) => {
-        if (request.type === 'overtime') {
-            return `${request.hours} hours - ${request.reason}`;
-        } else if (request.type === 'salary_loan') {
-            return `₱${request.amount?.toLocaleString()} (${request.loanTerm} months) - ${request.purpose}`;
-        } else {
-            return `₱${request.amount?.toLocaleString()} - ${request.purpose}`;
-        }
-    };
+  const getDetails = (req: RequestItem) => {
+    const d = req.data;
+    if (req.type === 'overtime') return `${d.hours} hours — ${d.reason}`;
+    if (req.type === 'salary_loan') return `₱${Number(d.loanAmount).toLocaleString()} (${d.loanTerm} months) — ${d.purpose}`;
+    return `₱${Number(d.amount).toLocaleString()} — ${d.purpose}`;
+  };
 
-    return (
-        <div className="space-y-6 animate-fade-in">
-            {/* Header */}
-            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-                <div>
-                    <h2 className="text-2xl font-bold text-foreground">Requests</h2>
-                    <p className="text-foreground-muted">Manage overtime, cash advance, and salary loan requests</p>
-                </div>
-                <button
-                    onClick={() => setIsModalOpen(true)}
-                    className="btn-primary flex items-center gap-2 w-fit"
-                >
-                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-                    </svg>
-                    New Request
-                </button>
-            </div>
+  const tabs: { id: RequestTab; label: string }[] = [
+    { id: 'all', label: 'All' },
+    { id: 'overtime', label: 'Overtime' },
+    { id: 'cash_advance', label: 'Cash Advance' },
+    { id: 'salary_loan', label: 'Salary Loan' },
+    { id: 'bale', label: 'Bale' },
+  ];
 
-            {/* Summary Cards */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                <div className="card bg-gradient-to-r from-amber-500/10 to-transparent border-amber-500/30">
-                    <p className="text-sm text-foreground-muted">Pending</p>
-                    <p className="text-3xl font-bold text-amber-500">12</p>
-                </div>
-                <div className="card bg-gradient-to-r from-green-500/10 to-transparent border-green-500/30">
-                    <p className="text-sm text-foreground-muted">Approved</p>
-                    <p className="text-3xl font-bold text-green-500">45</p>
-                </div>
-                <div className="card bg-gradient-to-r from-red-500/10 to-transparent border-red-500/30">
-                    <p className="text-sm text-foreground-muted">Rejected</p>
-                    <p className="text-3xl font-bold text-red-400">8</p>
-                </div>
-                <div className="card bg-gradient-to-r from-tgp-blue/10 to-transparent border-tgp-blue/30">
-                    <p className="text-sm text-foreground-muted">Active Loans</p>
-                    <p className="text-3xl font-bold text-tgp-blue">5</p>
-                </div>
-            </div>
+  const totalPages = Math.ceil(total / PAGE_SIZE);
 
-            {/* Tabs */}
-            <div className="flex flex-wrap gap-1 p-1 bg-background-secondary rounded-lg w-fit">
-                {[
-                    { id: 'all' as RequestTab, label: 'All' },
-                    { id: 'overtime' as RequestTab, label: 'Overtime' },
-                    { id: 'cash_advance' as RequestTab, label: 'Cash Advance' },
-                    { id: 'salary_loan' as RequestTab, label: 'Salary Loan' },
-                ].map((tab) => (
-                    <button
-                        key={tab.id}
-                        onClick={() => setActiveTab(tab.id)}
-                        className={`px-4 py-2 rounded-md text-sm font-medium transition-colors ${activeTab === tab.id
-                            ? 'bg-tgp-red text-white'
-                            : 'text-foreground-muted hover:text-foreground'
-                            }`}
-                    >
-                        {tab.label}
-                    </button>
-                ))}
-            </div>
-
-            {/* Requests Table */}
-            <div className="card">
-                <div className="overflow-x-auto">
-                    <table className="w-full">
-                        <thead>
-                            <tr className="border-b border-border">
-                                <th className="text-left py-3 px-4 text-sm font-medium text-foreground-muted">Employee</th>
-                                <th className="text-left py-3 px-4 text-sm font-medium text-foreground-muted">Type</th>
-                                <th className="text-left py-3 px-4 text-sm font-medium text-foreground-muted">Details</th>
-                                <th className="text-left py-3 px-4 text-sm font-medium text-foreground-muted">Date</th>
-                                <th className="text-left py-3 px-4 text-sm font-medium text-foreground-muted">Status</th>
-                                {isAdmin && <th className="text-left py-3 px-4 text-sm font-medium text-foreground-muted">Actions</th>}
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {filteredRequests.map((request) => {
-                                const typeBadge = getTypeBadge(request.type);
-                                return (
-                                    <tr key={request.id} className="border-b border-border/50 hover:bg-background-secondary transition-colors">
-                                        <td className="py-3 px-4">
-                                            <div className="flex items-center gap-3">
-                                                <div className="w-8 h-8 rounded-full bg-gradient-to-br from-tgp-red to-tgp-blue flex items-center justify-center">
-                                                    <span className="text-white text-xs font-medium">
-                                                        {request.name.split(' ').map(n => n[0]).join('')}
-                                                    </span>
-                                                </div>
-                                                <span className="font-medium text-foreground">{request.name}</span>
-                                            </div>
-                                        </td>
-                                        <td className="py-3 px-4">
-                                            <span className={`badge text-xs ${typeBadge.class}`}>
-                                                {typeBadge.label}
-                                            </span>
-                                        </td>
-                                        <td className="py-3 px-4 text-foreground">
-                                            {getRequestDetails(request)}
-                                        </td>
-                                        <td className="py-3 px-4 text-foreground-muted">{request.date}</td>
-                                        <td className="py-3 px-4">
-                                            <span className={`badge text-xs ${getStatusBadge(request.status)}`}>
-                                                {request.status.charAt(0).toUpperCase() + request.status.slice(1)}
-                                            </span>
-                                        </td>
-                                        {isAdmin && (
-                                            <td className="py-3 px-4">
-                                                {request.status === 'pending' ? (
-                                                    <div className="flex items-center gap-2">
-                                                        <button className="p-2 rounded-lg bg-green-500/10 text-green-500 hover:bg-green-500/20 transition-colors">
-                                                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                                                            </svg>
-                                                        </button>
-                                                        <button className="p-2 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20 transition-colors">
-                                                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                                                            </svg>
-                                                        </button>
-                                                    </div>
-                                                ) : (
-                                                    <span className="text-foreground-muted text-sm">—</span>
-                                                )}
-                                            </td>
-                                        )}
-                                    </tr>
-                                );
-                            })}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-
-            {/* New Request Modal */}
-            {isModalOpen && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
-                    <div className="card w-full max-w-lg max-h-[90vh] overflow-y-auto animate-fade-in">
-                        <div className="flex items-center justify-between mb-4">
-                            <h3 className="text-lg font-semibold text-foreground">New Request</h3>
-                            <button
-                                onClick={() => setIsModalOpen(false)}
-                                className="p-2 rounded-lg hover:bg-background-tertiary transition-colors"
-                            >
-                                <svg className="w-5 h-5 text-foreground-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                                </svg>
-                            </button>
-                        </div>
-
-                        {/* Request Type Toggle */}
-                        <div className="grid grid-cols-3 gap-2 mb-4">
-                            <button
-                                onClick={() => setRequestType('overtime')}
-                                className={`px-3 py-3 rounded-lg border transition-all ${requestType === 'overtime'
-                                    ? 'border-tgp-blue bg-tgp-blue/10'
-                                    : 'border-border hover:border-tgp-blue/50'
-                                    }`}
-                            >
-                                <p className="text-xl mb-1">⏰</p>
-                                <p className="font-medium text-foreground text-sm">Overtime</p>
-                            </button>
-                            <button
-                                onClick={() => setRequestType('cash_advance')}
-                                className={`px-3 py-3 rounded-lg border transition-all ${requestType === 'cash_advance'
-                                    ? 'border-amber-500 bg-amber-500/10'
-                                    : 'border-border hover:border-amber-500/50'
-                                    }`}
-                            >
-                                <p className="text-xl mb-1">💵</p>
-                                <p className="font-medium text-foreground text-sm">Cash Advance</p>
-                            </button>
-                            <button
-                                onClick={() => setRequestType('salary_loan')}
-                                className={`px-3 py-3 rounded-lg border transition-all ${requestType === 'salary_loan'
-                                    ? 'border-green-500 bg-green-500/10'
-                                    : 'border-border hover:border-green-500/50'
-                                    }`}
-                            >
-                                <p className="text-xl mb-1">🏦</p>
-                                <p className="font-medium text-foreground text-sm">Salary Loan</p>
-                            </button>
-                        </div>
-
-                        {/* Form Fields */}
-                        <form className="space-y-4">
-                            {requestType === 'overtime' && (
-                                <>
-                                    <div>
-                                        <label className="block text-sm font-medium text-foreground-muted mb-2">Date</label>
-                                        <input type="date" className="input" />
-                                    </div>
-                                    <div>
-                                        <label className="block text-sm font-medium text-foreground-muted mb-2">Hours</label>
-                                        <input type="number" placeholder="Number of hours" className="input" />
-                                    </div>
-                                    <div>
-                                        <label className="block text-sm font-medium text-foreground-muted mb-2">Reason</label>
-                                        <textarea placeholder="Why do you need overtime?" className="input min-h-[80px]" />
-                                    </div>
-                                </>
-                            )}
-
-                            {requestType === 'cash_advance' && (
-                                <>
-                                    <div>
-                                        <label className="block text-sm font-medium text-foreground-muted mb-2">Amount (₱)</label>
-                                        <input type="number" placeholder="Enter amount" className="input" />
-                                    </div>
-                                    <div>
-                                        <label className="block text-sm font-medium text-foreground-muted mb-2">Purpose</label>
-                                        <textarea placeholder="What is the cash advance for?" className="input min-h-[80px]" />
-                                    </div>
-                                    <div>
-                                        <label className="block text-sm font-medium text-foreground-muted mb-2">Payback Period</label>
-                                        <select className="input">
-                                            <option>1 pay period</option>
-                                            <option>2 pay periods</option>
-                                            <option>3 pay periods</option>
-                                        </select>
-                                    </div>
-                                </>
-                            )}
-
-                            {requestType === 'salary_loan' && (
-                                <>
-                                    <div className="p-3 rounded-lg bg-tgp-blue/10 border border-tgp-blue/30">
-                                        <p className="text-sm text-tgp-blue font-medium">💡 Salary Loan Information</p>
-                                        <p className="text-xs text-foreground-muted mt-1">
-                                            Salary loans are deducted monthly from your payroll. Maximum loan amount is based on your employment tenure and salary.
-                                        </p>
-                                    </div>
-                                    <div>
-                                        <label className="block text-sm font-medium text-foreground-muted mb-2">Loan Amount (₱)</label>
-                                        <input type="number" placeholder="Enter loan amount" className="input" />
-                                        <p className="text-xs text-foreground-muted mt-1">Maximum: ₱50,000 (based on your salary)</p>
-                                    </div>
-                                    <div>
-                                        <label className="block text-sm font-medium text-foreground-muted mb-2">Loan Term (Months)</label>
-                                        <select className="input">
-                                            <option value="3">3 months</option>
-                                            <option value="6">6 months</option>
-                                            <option value="9">9 months</option>
-                                            <option value="12">12 months</option>
-                                        </select>
-                                    </div>
-                                    <div>
-                                        <label className="block text-sm font-medium text-foreground-muted mb-2">Purpose</label>
-                                        <select className="input">
-                                            <option>Medical / Health</option>
-                                            <option>Education / Tuition</option>
-                                            <option>Home Improvement</option>
-                                            <option>Emergency</option>
-                                            <option>Personal Use</option>
-                                            <option>Other</option>
-                                        </select>
-                                    </div>
-                                    <div>
-                                        <label className="block text-sm font-medium text-foreground-muted mb-2">Additional Notes</label>
-                                        <textarea placeholder="Any additional details about your loan request..." className="input min-h-[60px]" />
-                                    </div>
-
-                                    {/* Loan Preview */}
-                                    <div className="p-4 rounded-lg bg-background-tertiary space-y-2">
-                                        <p className="font-medium text-foreground">Loan Preview</p>
-                                        <div className="flex justify-between text-sm">
-                                            <span className="text-foreground-muted">Interest Rate:</span>
-                                            <span className="text-foreground">1% per month</span>
-                                        </div>
-                                        <div className="flex justify-between text-sm">
-                                            <span className="text-foreground-muted">Monthly Deduction:</span>
-                                            <span className="text-foreground font-medium">₱0.00</span>
-                                        </div>
-                                        <div className="flex justify-between text-sm border-t border-border pt-2 mt-2">
-                                            <span className="text-foreground-muted">Total Payable:</span>
-                                            <span className="text-tgp-red font-bold">₱0.00</span>
-                                        </div>
-                                    </div>
-                                </>
-                            )}
-
-                            <div className="flex gap-3 pt-2">
-                                <button type="button" onClick={() => setIsModalOpen(false)} className="btn-secondary flex-1">
-                                    Cancel
-                                </button>
-                                <button type="submit" className="btn-primary flex-1">
-                                    Submit Request
-                                </button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            )}
+  return (
+    <div className="space-y-6 animate-fade-in">
+      {/* Header */}
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div>
+          <h2 className="text-2xl font-bold text-foreground">Requests</h2>
+          <p className="text-foreground-muted">Manage overtime, cash advance, and salary loan requests</p>
         </div>
-    );
+        <button onClick={() => setIsModalOpen(true)} className="btn-primary flex items-center gap-2 w-fit">
+          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" /></svg>
+          New Request
+        </button>
+      </div>
+
+      {/* Summary Cards */}
+      <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+        <div className="card bg-gradient-to-r from-amber-500/10 to-transparent border-amber-500/30">
+          <p className="text-sm text-foreground-muted">Pending</p>
+          <p className="text-3xl font-bold text-amber-500">{stats.pending}</p>
+        </div>
+        <div className="card bg-gradient-to-r from-green-500/10 to-transparent border-green-500/30">
+          <p className="text-sm text-foreground-muted">Approved</p>
+          <p className="text-3xl font-bold text-green-500">{stats.approved}</p>
+        </div>
+        <div className="card bg-gradient-to-r from-red-500/10 to-transparent border-red-500/30">
+          <p className="text-sm text-foreground-muted">Rejected</p>
+          <p className="text-3xl font-bold text-red-400">{stats.rejected}</p>
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <div className="flex gap-1 bg-background-secondary p-1 rounded-xl w-full overflow-x-auto">
+        {tabs.map((tab) => (
+          <button key={tab.id} onClick={() => setActiveTab(tab.id)} className={`px-4 py-2 rounded-lg text-sm font-medium transition-all whitespace-nowrap ${activeTab === tab.id ? 'bg-brand-red text-white shadow-sm' : 'text-foreground-muted hover:text-foreground hover:bg-background-tertiary'}`}>
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Requests List */}
+      <div className="card">
+        {isLoading ? (
+          <div className="space-y-4">{Array.from({ length: 5 }).map((_, i) => <div key={i} className="h-20 rounded-lg bg-background-secondary animate-pulse" />)}</div>
+        ) : requests.length === 0 ? (
+          <div className="text-center py-12">
+            <svg className="w-14 h-14 mx-auto mb-4 text-foreground-muted opacity-40" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+            <p className="text-foreground-muted">No requests found.</p>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {requests.map((request) => {
+              const typeBadge = getTypeBadge(request.type);
+              return (
+                <div key={request.id} className="p-4 rounded-xl bg-background-secondary hover:bg-background-tertiary transition-colors">
+                  <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                      <div className="w-10 h-10 rounded-full bg-gradient-to-br from-brand-red to-brand-blue flex items-center justify-center flex-shrink-0">
+                        <span className="text-white text-xs font-medium">{request.user?.firstName?.[0]}{request.user?.lastName?.[0]}</span>
+                      </div>
+                      <div>
+                        <p className="font-semibold text-foreground">{request.user?.firstName} {request.user?.lastName}</p>
+                        <p className="text-sm text-foreground-muted">{request.user?.department} • {new Date(request.createdAt).toLocaleDateString()}</p>
+                        <p className="text-sm text-foreground mt-1">{getDetails(request)}</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-3 flex-shrink-0">
+                      <div className="flex flex-col items-end gap-1">
+                        <span className={`badge text-xs ${typeBadge.class}`}>{typeBadge.label}</span>
+                        <span className={`badge text-xs ${getStatusBadge(request.status)}`}>{request.status}</span>
+                      </div>
+                      {isAdmin && request.status === 'pending' && (
+                        <div className="flex gap-1">
+                          <button onClick={() => handleApprove(request.id)} className="p-2 rounded-lg bg-green-500/10 text-green-500 hover:bg-green-500/20 transition-colors" title="Approve">
+                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg>
+                          </button>
+                          <button onClick={() => handleReject(request.id)} className="p-2 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20 transition-colors" title="Reject">
+                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Pagination */}
+      {total > PAGE_SIZE && (
+        <Pagination page={page} total={total} pageSize={PAGE_SIZE} onChange={setPage} />
+      )}
+
+      {/* New Request Modal */}
+      {isModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+          <div className="modal-card w-full max-w-lg max-h-[90vh] overflow-y-auto animate-fade-in">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-semibold text-foreground">New Request</h3>
+              <button onClick={() => setIsModalOpen(false)} className="p-2 rounded-lg hover:bg-background-tertiary transition-colors">
+                <svg className="w-5 h-5 text-foreground-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
+              </button>
+            </div>
+
+            {/* Request type selector */}
+            <div className="flex gap-2 mb-6 overflow-x-auto pb-1">
+              {(['overtime', 'cash_advance', 'salary_loan', 'bale'] as RequestType[]).map((t) => (
+                <button key={t} onClick={() => setRequestType(t)} className={`px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-all ${requestType === t ? 'bg-brand-red text-white' : 'bg-background-secondary text-foreground-muted hover:bg-background-tertiary'}`}>
+                  {t.replace('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase())}
+                </button>
+              ))}
+            </div>
+
+            <form onSubmit={handleSubmit} className="space-y-4">
+              {submitError && <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-red-500 text-sm">{submitError}</div>}
+
+              {requestType === 'overtime' && (
+                <>
+                  <div>
+                    <label className="block text-sm font-medium text-foreground-muted mb-2">Date</label>
+                    <input type="date" className="input" value={otForm.date} onChange={(e) => setOtForm({ ...otForm, date: e.target.value })} required />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-foreground-muted mb-2">Overtime Hours</label>
+                    <input type="number" className="input" placeholder="3" min="0.5" step="0.5" value={otForm.hours} onChange={(e) => setOtForm({ ...otForm, hours: e.target.value })} required />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-foreground-muted mb-2">Reason</label>
+                    <textarea className="input resize-none" rows={3} placeholder="Reason for overtime..." value={otForm.reason} onChange={(e) => setOtForm({ ...otForm, reason: e.target.value })} required />
+                  </div>
+                </>
+              )}
+
+              {(requestType === 'cash_advance' || requestType === 'bale') && (
+                <>
+                  <div>
+                    <label className="block text-sm font-medium text-foreground-muted mb-2">Amount (₱)</label>
+                    <input type="number" className="input" placeholder="5000" min="100" value={caForm.amount} onChange={(e) => setCaForm({ ...caForm, amount: e.target.value })} required />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-foreground-muted mb-2">Purpose</label>
+                    <input type="text" className="input" placeholder="Medical emergency" value={caForm.purpose} onChange={(e) => setCaForm({ ...caForm, purpose: e.target.value })} required />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-foreground-muted mb-2">Payback Period</label>
+                    <select className="input" value={caForm.paybackPeriod} onChange={(e) => setCaForm({ ...caForm, paybackPeriod: e.target.value })}>
+                      <option value="1">1 pay period</option>
+                      <option value="2">2 pay periods</option>
+                      <option value="3">3 pay periods</option>
+                    </select>
+                  </div>
+                </>
+              )}
+
+              {requestType === 'salary_loan' && (
+                <>
+                  <div>
+                    <label className="block text-sm font-medium text-foreground-muted mb-2">Loan Amount (₱)</label>
+                    <input type="number" className="input" placeholder="20000" min="1000" max="50000" value={loanForm.loanAmount} onChange={(e) => setLoanForm({ ...loanForm, loanAmount: e.target.value })} required />
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-sm font-medium text-foreground-muted mb-2">Loan Term</label>
+                      <select className="input" value={loanForm.loanTerm} onChange={(e) => setLoanForm({ ...loanForm, loanTerm: e.target.value })}>
+                        {[3, 6, 12].map((m) => <option key={m} value={m}>{m} months</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-foreground-muted mb-2">Purpose</label>
+                      <select className="input" value={loanForm.purpose} onChange={(e) => setLoanForm({ ...loanForm, purpose: e.target.value })}>
+                        {['Medical', 'Education', 'Home', 'Emergency', 'Personal'].map((p) => <option key={p}>{p}</option>)}
+                      </select>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-foreground-muted mb-2">Notes (optional)</label>
+                    <textarea className="input resize-none" rows={2} value={loanForm.notes} onChange={(e) => setLoanForm({ ...loanForm, notes: e.target.value })} />
+                  </div>
+                  {loanForm.loanAmount && (
+                    <div className="p-3 rounded-lg bg-background-secondary text-sm space-y-1">
+                      <div className="flex justify-between"><span className="text-foreground-muted">Interest rate</span><span className="font-medium">{loanInterestRate}%</span></div>
+                      <div className="flex justify-between"><span className="text-foreground-muted">Monthly payment</span><span className="font-medium">₱{(Number(loanForm.loanAmount) * (1 + loanInterestRate / 100) / Number(loanForm.loanTerm)).toFixed(2)}</span></div>
+                      <div className="flex justify-between"><span className="text-foreground-muted">Total repayment</span><span className="font-medium">₱{(Number(loanForm.loanAmount) * (1 + loanInterestRate / 100)).toFixed(2)}</span></div>
+                    </div>
+                  )}
+                </>
+              )}
+
+              <div className="flex gap-3 pt-2">
+                <button type="button" onClick={() => setIsModalOpen(false)} className="btn-secondary flex-1">Cancel</button>
+                <button type="submit" disabled={isSubmitting} className={`btn-primary flex-1 ${isSubmitting ? 'opacity-60 cursor-not-allowed' : ''}`}>
+                  {isSubmitting ? 'Submitting...' : 'Submit Request'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Pagination({ page, total, pageSize, onChange }: { page: number; total: number; pageSize: number; onChange: (p: number) => void }) {
+  const totalPages = Math.ceil(total / pageSize);
+  const start = (page - 1) * pageSize + 1;
+  const end = Math.min(page * pageSize, total);
+
+  return (
+    <div className="flex items-center justify-between">
+      <p className="text-sm text-foreground-muted">Showing {start}–{end} of {total}</p>
+      <div className="flex items-center gap-1">
+        <button onClick={() => onChange(page - 1)} disabled={page === 1} className="px-3 py-1.5 rounded-lg text-sm bg-background-secondary text-foreground-muted hover:bg-background-tertiary disabled:opacity-40 disabled:cursor-not-allowed transition-colors">Prev</button>
+        {Array.from({ length: totalPages }, (_, i) => i + 1)
+          .filter((p) => p === 1 || p === totalPages || Math.abs(p - page) <= 1)
+          .reduce<(number | '...')[]>((acc, p, idx, arr) => {
+            if (idx > 0 && p - (arr[idx - 1] as number) > 1) acc.push('...');
+            acc.push(p);
+            return acc;
+          }, [])
+          .map((p, i) =>
+            p === '...' ? (
+              <span key={`ellipsis-${i}`} className="px-2 py-1.5 text-sm text-foreground-muted">…</span>
+            ) : (
+              <button key={p} onClick={() => onChange(p as number)} className={`px-3 py-1.5 rounded-lg text-sm transition-colors ${page === p ? 'bg-brand-red text-white' : 'bg-background-secondary text-foreground-muted hover:bg-background-tertiary'}`}>{p}</button>
+            )
+          )}
+        <button onClick={() => onChange(page + 1)} disabled={page === totalPages} className="px-3 py-1.5 rounded-lg text-sm bg-background-secondary text-foreground-muted hover:bg-background-tertiary disabled:opacity-40 disabled:cursor-not-allowed transition-colors">Next</button>
+      </div>
+    </div>
+  );
 }

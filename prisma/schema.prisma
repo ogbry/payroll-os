@@ -1,0 +1,220 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────────
+// TENANT: Company
+// ─────────────────────────────────────────────
+model Company {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  logo      String?
+  plan      String   @default("free") // free | pro | enterprise
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users          User[]
+  settings       CompanySettings?
+  attendance     AttendanceRecord[]
+  requests       Request[]
+  payrollPeriods PayrollPeriod[]
+}
+
+// ─────────────────────────────────────────────
+// COMPANY SETTINGS (1:1 — flexible per-company config)
+// ─────────────────────────────────────────────
+model CompanySettings {
+  id        String  @id @default(cuid())
+  companyId String  @unique
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  // Payroll
+  overtimeRatePercentage      Float  @default(125)
+  nightDifferentialPercentage Float  @default(110)
+  maxCashAdvanceRegular       Float  @default(10000)
+  maxCashAdvanceContractual   Float  @default(5000)
+  maxSalaryLoan               Float  @default(50000)
+  salaryLoanInterestRate      Float  @default(1)
+  payPeriod                   String @default("semi_monthly") // weekly | biweekly | semi_monthly | monthly
+
+  // Work schedule
+  workStartTime String @default("08:00")
+  workEndTime   String @default("17:00")
+  breakDuration Int    @default(60)
+  graceMinutes  Int    @default(15)
+  workingDays   String @default("[1,2,3,4,5]") // JSON: 0=Sun … 6=Sat
+
+  // Leave (days per year)
+  vacationLeaveDaysRegular     Int @default(15)
+  sickLeaveDaysRegular         Int @default(15)
+  vacationLeaveDaysContractual Int @default(0)
+  sickLeaveDaysContractual     Int @default(0)
+
+  // Mandatory deductions
+  sssEnabled        Boolean @default(true)
+  philhealthEnabled Boolean @default(true)
+  pagibigEnabled    Boolean @default(true)
+  taxEnabled        Boolean @default(true)
+
+  // Attendance options
+  biometricEnabled            Boolean @default(true)
+  manualEntryEnabled          Boolean @default(true)
+  manualEntryRequiresApproval Boolean @default(true)
+
+  // Request permissions
+  allowOvertimeRequests Boolean @default(true)
+  allowCashAdvance      Boolean @default(true)
+  allowSalaryLoan       Boolean @default(true)
+  allowBale             Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ─────────────────────────────────────────────
+// USER (employee) — scoped to company
+// ─────────────────────────────────────────────
+model User {
+  id             String    @id @default(cuid())
+  companyId      String
+  company        Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employeeId     String
+  firstName      String
+  lastName       String
+  email          String
+  password       String
+  role           String // super_admin | admin | supervisor | employee_regular | employee_contractual
+  employmentType String    @default("regular")
+  department     String?
+  position       String?
+  avatar         String?
+  dateHired      DateTime?
+  status         String    @default("active") // active | inactive | on_leave
+
+  basicSalary Float @default(0)
+  dailyRate   Float @default(0)
+  hourlyRate  Float @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  attendance       AttendanceRecord[]
+  requests         Request[]
+  reviewedRequests Request[]          @relation("ReviewedRequests")
+  payrollRecords   PayrollRecord[]
+
+  @@unique([companyId, employeeId])
+  @@unique([companyId, email])
+  @@index([companyId])
+}
+
+// ─────────────────────────────────────────────
+// ATTENDANCE
+// ─────────────────────────────────────────────
+model AttendanceRecord {
+  id        String  @id @default(cuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  date          DateTime  @db.Date
+  timeIn        DateTime?
+  timeOut       DateTime?
+  inputMethod    String    @default("manual") // biometric | manual
+  status         String    @default("absent") // present | late | absent | half_day | on_leave
+  approvalStatus String    @default("approved") // approved | pending | rejected
+  overtimeHours  Float     @default(0)
+  remarks        String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, date])
+  @@index([companyId, date])
+}
+
+// ─────────────────────────────────────────────
+// REQUESTS (OT, cash advance, salary loan, bale)
+// ─────────────────────────────────────────────
+model Request {
+  id        String  @id @default(cuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  type   String // overtime | cash_advance | salary_loan | bale
+  status String @default("pending") // pending | approved | rejected
+  data   Json   // type-specific payload
+
+  reviewedById String?
+  reviewedBy   User?     @relation("ReviewedRequests", fields: [reviewedById], references: [id])
+  reviewedAt   DateTime?
+  remarks      String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([companyId, status])
+  @@index([companyId, userId])
+}
+
+// ─────────────────────────────────────────────
+// PAYROLL
+// ─────────────────────────────────────────────
+model PayrollPeriod {
+  id        String  @id @default(cuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  startDate DateTime @db.Date
+  endDate   DateTime @db.Date
+  status    String   @default("draft") // draft | processing | finalized | paid
+  label     String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  records PayrollRecord[]
+
+  @@index([companyId, status])
+}
+
+model PayrollRecord {
+  id        String        @id @default(cuid())
+  companyId String
+  periodId  String
+  period    PayrollPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  daysWorked        Float @default(0)
+  basePay           Float @default(0)
+  overtimePay       Float @default(0)
+  nightDifferential Float @default(0)
+  allowances        Float @default(0)
+  grossPay          Float @default(0)
+
+  sssDeduction          Float @default(0)
+  philhealthDeduction   Float @default(0)
+  pagibigDeduction      Float @default(0)
+  taxDeduction          Float @default(0)
+  loanDeductions        Float @default(0)
+  cashAdvanceDeductions Float @default(0)
+  totalDeductions       Float @default(0)
+  netPay                Float @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([periodId, userId])
+  @@index([companyId])
+}

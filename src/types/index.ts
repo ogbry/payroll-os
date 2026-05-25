@@ -1,4 +1,4 @@
-// User roles in the system
+﻿// User roles in the system
 export type UserRole = 'super_admin' | 'admin' | 'supervisor' | 'employee_regular' | 'employee_contractual';
 
 // Employment types
@@ -18,6 +18,9 @@ export interface User {
   avatar?: string;
   dateHired: string;
   status: 'active' | 'inactive' | 'on_leave';
+  basicSalary: number;
+  dailyRate: number;
+  hourlyRate: number;
 }
 
 // Attendance record
@@ -29,54 +32,35 @@ export interface AttendanceRecord {
   timeOut: string | null;
   inputMethod: 'biometric' | 'manual';
   status: 'present' | 'late' | 'absent' | 'half_day' | 'on_leave';
+  approvalStatus: 'approved' | 'pending' | 'rejected';
   overtimeHours: number;
   remarks?: string;
 }
 
 // Request types
-export type RequestType = 'overtime' | 'cash_advance' | 'bale';
+export type RequestType = 'overtime' | 'cash_advance' | 'salary_loan' | 'bale' | 'leave_vacation' | 'leave_sick';
 export type RequestStatus = 'pending' | 'approved' | 'rejected';
+
+export interface RequestUser {
+  id: string;
+  employeeId: string;
+  firstName: string;
+  lastName: string;
+  department?: string;
+}
 
 export interface Request {
   id: string;
   userId: string;
-  userName: string;
   type: RequestType;
   status: RequestStatus;
+  data: Record<string, any>;
   createdAt: string;
   updatedAt: string;
-  reviewedBy?: string;
+  user: RequestUser;
+  reviewedBy?: { firstName: string; lastName: string };
   reviewedAt?: string;
   remarks?: string;
-}
-
-export interface OvertimeRequest extends Request {
-  type: 'overtime';
-  date: string;
-  hours: number;
-  reason: string;
-}
-
-export interface CashAdvanceRequest extends Request {
-  type: 'cash_advance' | 'bale';
-  amount: number;
-  purpose: string;
-  paybackPeriod: number; // in pay periods
-}
-
-// System settings
-export interface SystemSettings {
-  overtimeRatePercentage: number; // e.g., 125 for 1.25x
-  nightDifferentialPercentage: number;
-  maxCashAdvance: number;
-  maxBale: number;
-  workSchedule: {
-    startTime: string;
-    endTime: string;
-    breakDuration: number; // in minutes
-  };
-  payPeriod: 'weekly' | 'biweekly' | 'monthly';
-  graceMinutes: number; // late grace period
 }
 
 // Dashboard stats
@@ -90,12 +74,46 @@ export interface DashboardStats {
   attendanceRate: number;
 }
 
-// Navigation item
-export interface NavItem {
-  name: string;
-  href: string;
-  icon: string;
-  roles: UserRole[];
+// Payroll
+export interface PayrollPeriod {
+  id: string;
+  companyId: string;
+  startDate: string;
+  endDate: string;
+  status: 'draft' | 'processing' | 'finalized' | 'paid';
+  label?: string;
+  createdAt: string;
+  records?: PayrollRecord[];
+}
+
+export interface PayrollRecord {
+  id: string;
+  userId: string;
+  periodId: string;
+  daysWorked: number;
+  basePay: number;
+  overtimePay: number;
+  nightDifferential: number;
+  allowances: number;
+  grossPay: number;
+  sssDeduction: number;
+  philhealthDeduction: number;
+  pagibigDeduction: number;
+  taxDeduction: number;
+  loanDeductions: number;
+  cashAdvanceDeductions: number;
+  totalDeductions: number;
+  netPay: number;
+  user?: {
+    id: string;
+    employeeId: string;
+    firstName: string;
+    lastName: string;
+    department?: string;
+    position?: string;
+    dailyRate: number;
+    basicSalary: number;
+  };
 }
 
 // Role display names
@@ -110,8 +128,8 @@ export const ROLE_DISPLAY_NAMES: Record<UserRole, string> = {
 // Role badge colors
 export const ROLE_COLORS: Record<UserRole, string> = {
   super_admin: 'bg-purple-500/20 text-purple-600',
-  admin: 'bg-tgp-red/20 text-tgp-red',
-  supervisor: 'bg-tgp-blue/20 text-tgp-blue',
+  admin: 'bg-brand-red/20 text-brand-red',
+  supervisor: 'bg-brand-blue/20 text-brand-blue',
   employee_regular: 'bg-blue-500/20 text-blue-600',
   employee_contractual: 'bg-gray-500/20 text-gray-600',
 };
