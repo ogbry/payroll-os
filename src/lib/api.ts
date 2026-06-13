@@ -39,6 +39,10 @@ export function ok<T>(data: T, status = 200) {
   return NextResponse.json(data, { status });
 }
 
+export function getIp(req: Request): string {
+  return req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+}
+
 export const ADMIN_ROLES = ["super_admin", "admin"];
 export const MANAGER_ROLES = ["super_admin", "admin", "supervisor"];
 
