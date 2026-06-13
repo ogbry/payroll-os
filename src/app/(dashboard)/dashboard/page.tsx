@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import Link from 'next/link';
+import { useToast } from '@/lib/toast';
 
 interface DashboardData {
   stats: {
@@ -25,8 +26,10 @@ export default function DashboardPage() {
   const isAdmin = ['super_admin', 'admin', 'supervisor'].includes(role);
   const firstName = session?.user?.name?.split(' ')[0] ?? 'there';
 
+  const { toast } = useToast();
   const [data, setData] = useState<DashboardData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [clockingIn, setClockingIn] = useState(false);
 
   useEffect(() => {
     fetch('/api/dashboard')
@@ -56,6 +59,30 @@ export default function DashboardPage() {
     setData((prev) =>
       prev ? { ...prev, recentRequests: prev.recentRequests.filter((r) => r.id !== id) } : prev
     );
+  };
+
+  const handleTimeClock = async () => {
+    setClockingIn(true);
+    try {
+      const res = await fetch('/api/attendance', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ inputMethod: 'manual' }),
+      });
+      const resData = await res.json();
+      if (!res.ok) { toast(resData.error ?? 'Failed to record attendance.', 'error'); return; }
+      if (resData.action === 'time_in') {
+        window.dispatchEvent(new CustomEvent('timeclock:in', { detail: { timeIn: resData.record.timeIn } }));
+        toast('Time In recorded. Timer started!', 'success');
+      } else if (resData.action === 'time_out') {
+        window.dispatchEvent(new CustomEvent('timeclock:out'));
+        toast('Time Out recorded.', 'success');
+      }
+    } catch {
+      toast('Network error. Please try again.', 'error');
+    } finally {
+      setClockingIn(false);
+    }
   };
 
   const stats = data?.stats;
@@ -188,6 +215,17 @@ export default function DashboardPage() {
           <div className="card">
             <h3 className="text-lg font-semibold text-foreground mb-4">Quick Actions</h3>
             <div className="grid grid-cols-2 gap-3">
+              <button
+                onClick={handleTimeClock}
+                disabled={clockingIn}
+                className="p-4 rounded-lg bg-background-secondary hover:bg-background-tertiary border border-border hover:border-emerald-500 transition-all text-left disabled:opacity-60"
+              >
+                <svg className="w-8 h-8 text-emerald-500 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                <p className="font-medium text-foreground">Time Clock</p>
+                <p className="text-sm text-foreground-muted">{clockingIn ? 'Recording...' : 'Clock in / Clock out'}</p>
+              </button>
               <Link href="/requests" className="p-4 rounded-lg bg-background-secondary hover:bg-background-tertiary border border-border hover:border-brand-red transition-all text-left">
                 <svg className="w-8 h-8 text-brand-red mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
                 <p className="font-medium text-foreground">Request OT</p>

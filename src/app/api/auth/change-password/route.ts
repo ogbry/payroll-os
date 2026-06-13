@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getSession, ok, unauthorized, badRequest } from "@/lib/api";
+import { getSession, ok, unauthorized, badRequest, getIp } from "@/lib/api";
+import { rateLimit } from "@/lib/rate-limit";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 
@@ -14,6 +15,10 @@ const schema = z.object({
 export async function POST(req: NextRequest) {
   const session = await getSession();
   if (!session) return unauthorized();
+
+  // Rate-limit: 5 attempts per 15 minutes per IP to prevent brute-forcing
+  const rl = rateLimit(`change-pw:${getIp(req)}`, { limit: 5, windowSec: 900 });
+  if (!rl.success) return badRequest(`Too many attempts. Try again in ${rl.retryAfter} seconds.`);
 
   const body = await req.json();
   const parsed = schema.safeParse(body);

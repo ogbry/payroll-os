@@ -34,7 +34,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (timeOut !== undefined) updateData.timeOut = timeOut ? new Date(timeOut) : null;
 
   const updated = await prisma.attendanceRecord.update({
-    where: { id },
+    where: { id, companyId },
     data: updateData,
     include: {
       user: { select: { id: true, employeeId: true, firstName: true, lastName: true } },

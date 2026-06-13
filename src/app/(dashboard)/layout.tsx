@@ -6,6 +6,7 @@ import { useRouter, usePathname } from 'next/navigation';
 import { useEffect } from 'react';
 import Sidebar from '@/components/layout/Sidebar';
 import Header from '@/components/layout/Header';
+import TimeClockWidget from '@/components/TimeClockWidget';
 
 const TITLE_MAP: Record<string, string> = {
   '/dashboard':  'Dashboard',
@@ -24,7 +25,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const { data: session, status } = useSession();
   const router = useRouter();
   const pathname = usePathname();
-  const title = TITLE_MAP[pathname] ?? 'PayrollOS';
+  const isAdmin = ['super_admin', 'admin'].includes(session?.user?.role ?? '');
+  const rawTitle = TITLE_MAP[pathname] ?? 'PayrollOS';
+  const title = pathname === '/payslip' && isAdmin ? 'Payslips' : rawTitle;
 
   useEffect(() => {
     if (status === 'unauthenticated') {
@@ -58,6 +61,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           {children}
         </main>
       </div>
+      <TimeClockWidget />
     </div>
   );
 }

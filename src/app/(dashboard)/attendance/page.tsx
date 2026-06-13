@@ -50,6 +50,7 @@ export default function AttendancePage() {
   const [isScanning, setIsScanning] = useState(false);
   const [scanComplete, setScanComplete] = useState(false);
   const [scanResult, setScanResult] = useState<{ action: string } | null>(null);
+  const [isClockingIn, setIsClockingIn] = useState(false);
   const [records, setRecords] = useState<AttendanceRecord[]>([]);
   const [stats, setStats] = useState({ present: 0, late: 0, absent: 0 });
   const [isLoading, setIsLoading] = useState(true);
@@ -96,6 +97,19 @@ export default function AttendancePage() {
     fetchAttendance();
   }, [fetchAttendance]);
 
+  // Refresh when clock-in/out happens from the widget or dashboard
+  useEffect(() => {
+    const refresh = () => fetchAttendance();
+    window.addEventListener('timeclock:in', refresh);
+    window.addEventListener('timeclock:out', refresh);
+    window.addEventListener('timeclock:refresh', refresh);
+    return () => {
+      window.removeEventListener('timeclock:in', refresh);
+      window.removeEventListener('timeclock:out', refresh);
+      window.removeEventListener('timeclock:refresh', refresh);
+    };
+  }, [fetchAttendance]);
+
   useEffect(() => {
     fetch('/api/settings')
       .then((r) => r.json())
@@ -133,6 +147,11 @@ export default function AttendancePage() {
       setScanResult(data);
       setScanComplete(true);
       toast(`${data.action === 'time_out' ? 'Time Out' : 'Time In'} recorded successfully.`, 'success');
+      if (data.action === 'time_in') {
+        window.dispatchEvent(new CustomEvent('timeclock:in', { detail: { timeIn: data.record.timeIn } }));
+      } else if (data.action === 'time_out') {
+        window.dispatchEvent(new CustomEvent('timeclock:out'));
+      }
       fetchAttendance();
       setTimeout(() => { setScanComplete(false); setScanResult(null); }, 4000);
     } catch {
@@ -160,10 +179,41 @@ export default function AttendancePage() {
         return;
       }
       toast('Attendance entry saved successfully.', 'success');
+      if (data.action === 'time_in') {
+        window.dispatchEvent(new CustomEvent('timeclock:in', { detail: { timeIn: data.record.timeIn } }));
+      } else if (data.action === 'time_out') {
+        window.dispatchEvent(new CustomEvent('timeclock:out'));
+      }
       setManualForm({ userId: '', date: today, timeIn: '', timeOut: '', status: 'present', overtimeHours: '0', remarks: '' });
       fetchAttendance();
     } catch {
       toast('Network error. Please try again.', 'error');
+    }
+  };
+
+  const handleTimeClock = async () => {
+    if (isClockingIn) return;
+    setIsClockingIn(true);
+    try {
+      const res = await fetch('/api/attendance', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ inputMethod: 'manual' }),
+      });
+      const data = await res.json();
+      if (!res.ok) { toast(data.error ?? 'Failed to record attendance.', 'error'); return; }
+      if (data.action === 'time_in') {
+        window.dispatchEvent(new CustomEvent('timeclock:in', { detail: { timeIn: data.record.timeIn } }));
+        toast('Time In recorded!', 'success');
+      } else if (data.action === 'time_out') {
+        window.dispatchEvent(new CustomEvent('timeclock:out'));
+        toast('Time Out recorded!', 'success');
+      }
+      fetchAttendance();
+    } catch {
+      toast('Network error. Please try again.', 'error');
+    } finally {
+      setIsClockingIn(false);
     }
   };
 
@@ -219,16 +269,15 @@ export default function AttendancePage() {
             className="input w-auto text-sm"
           />
           {/* Input method toggle — only for today */}
-          {isToday && (biometricEnabled || manualEntryEnabled) && (
-            <div className="flex rounded-lg overflow-hidden border border-border">
-              {biometricEnabled && (
-                <button onClick={() => setInputMethod('biometric')} className={`px-3 py-2 text-xs font-medium transition-colors ${inputMethod === 'biometric' ? 'bg-brand-red text-white' : 'bg-background-secondary text-foreground-muted hover:bg-background-tertiary'}`}>
-                  🔐 <span className="hidden sm:inline">Biometric</span>
-                </button>
-              )}
+          {isToday && (
+            <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg bg-background-secondary text-foreground-muted/40 border border-border cursor-not-allowed select-none">
+                🔐 <span className="hidden sm:inline">Biometric</span>
+                <span className="text-[9px] bg-amber-500/20 text-amber-400 px-1.5 py-0.5 rounded-full font-semibold leading-tight">Soon</span>
+              </div>
               {manualEntryEnabled && (
-                <button onClick={() => setInputMethod('manual')} className={`px-3 py-2 text-xs font-medium transition-colors ${inputMethod === 'manual' ? 'bg-brand-blue text-white' : 'bg-background-secondary text-foreground-muted hover:bg-background-tertiary'}`}>
-                  ✏️ <span className="hidden sm:inline">Manual</span>
+                <button onClick={() => setInputMethod('manual')} className={`px-3 py-2 text-xs font-medium rounded-lg border transition-colors ${inputMethod === 'manual' ? 'bg-brand-blue text-white border-brand-blue' : 'bg-background-secondary text-foreground-muted hover:bg-background-tertiary border-border'}`}>
+                  ✏️ <span className="hidden sm:inline">Manual Entry</span>
                 </button>
               )}
             </div>
@@ -241,43 +290,62 @@ export default function AttendancePage() {
         {(isToday || isAdmin) && (
           <div className="lg:col-span-1 space-y-4">
             <div className="card">
-              <h3 className="text-lg font-semibold text-foreground mb-4">
-                {isToday && inputMethod === 'biometric' ? 'Biometric Scanner' : 'Manual Entry'}
-              </h3>
+              <h3 className="text-lg font-semibold text-foreground mb-4">Time Clock</h3>
 
-              {isToday && inputMethod === 'biometric' && biometricEnabled ? (
-                <div className="flex flex-col items-center">
-                  <div
-                    className={`relative w-48 h-48 rounded-full bg-background-secondary border-4 transition-all duration-500 flex items-center justify-center cursor-pointer ${isScanning ? 'border-brand-blue animate-pulse' : scanComplete ? 'border-brand-red' : 'border-border hover:border-brand-red'}`}
-                    onClick={handleBiometricScan}
-                  >
-                    <svg className={`w-24 h-24 transition-colors ${isScanning ? 'text-brand-blue' : scanComplete ? 'text-brand-red' : 'text-foreground-muted'}`} fill="currentColor" viewBox="0 0 24 24">
-                      <path d="M17.81 4.47c-.08 0-.16-.02-.23-.06C15.66 3.42 14 3 12.01 3c-1.98 0-3.86.47-5.57 1.41-.24.13-.54.04-.68-.2-.13-.24-.04-.55.2-.68C7.82 2.52 9.86 2 12.01 2c2.13 0 3.99.47 6.03 1.52.25.13.34.43.21.67-.09.18-.26.28-.44.28zM3.5 9.72c-.1 0-.2-.03-.29-.09-.23-.16-.28-.47-.12-.7.99-1.4 2.25-2.5 3.75-3.27C9.98 4.04 14 4.03 17.15 5.65c1.5.77 2.76 1.86 3.75 3.25.16.22.11.54-.12.7-.23.16-.54.11-.7-.12-.9-1.26-2.04-2.25-3.39-2.94-2.87-1.47-6.54-1.47-9.4.01-1.36.7-2.5 1.7-3.4 2.96-.08.14-.23.21-.39.21zm6.25 12.07c-.13 0-.26-.05-.35-.15-.87-.87-1.34-1.43-2.01-2.64-.69-1.23-1.05-2.73-1.05-4.34 0-2.97 2.54-5.39 5.66-5.39s5.66 2.42 5.66 5.39c0 .28-.22.5-.5.5s-.5-.22-.5-.5c0-2.42-2.09-4.39-4.66-4.39-2.57 0-4.66 1.97-4.66 4.39 0 1.44.32 2.77.93 3.85.64 1.15 1.08 1.64 1.85 2.42.19.2.19.51 0 .71-.11.1-.24.15-.37.15zm7.17-1.85c-1.19 0-2.24-.3-3.1-.89-1.49-1.01-2.38-2.65-2.38-4.39 0-.28.22-.5.5-.5s.5.22.5.5c0 1.41.72 2.74 1.94 3.56.71.48 1.54.71 2.54.71.24 0 .64-.03 1.04-.1.27-.05.53.13.58.41.05.27-.13.53-.41.58-.57.11-1.07.12-1.21.12zM14.91 22c-.04 0-.09-.01-.13-.02-1.59-.44-2.63-1.03-3.72-2.1-1.4-1.39-2.17-3.24-2.17-5.22 0-1.62 1.38-2.94 3.08-2.94 1.7 0 3.08 1.32 3.08 2.94 0 1.07.93 1.94 2.08 1.94s2.08-.87 2.08-1.94c0-3.77-3.25-6.83-7.25-6.83-2.84 0-5.44 1.58-6.61 4.03-.39.81-.59 1.76-.59 2.8 0 .78.07 2.01.67 3.61.1.26-.03.55-.29.64-.26.1-.55-.04-.64-.29-.49-1.31-.73-2.61-.73-3.96 0-1.2.23-2.29.68-3.24 1.33-2.79 4.28-4.6 7.51-4.6 4.55 0 8.25 3.51 8.25 7.83 0 1.62-1.38 2.94-3.08 2.94s-3.08-1.32-3.08-2.94c0-1.07-.93-1.94-2.08-1.94s-2.08.87-2.08 1.94c0 1.71.66 3.31 1.87 4.51.95.94 1.86 1.46 3.27 1.85.27.07.42.35.35.61-.05.23-.26.38-.47.38z" />
-                    </svg>
-                    {isScanning && <div className="absolute inset-0 rounded-full border-4 border-brand-blue opacity-50 animate-ping" />}
-                    {scanComplete && (
-                      <div className="absolute inset-0 flex items-center justify-center bg-brand-red/20 rounded-full">
-                        <svg className="w-16 h-16 text-brand-red" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
-                        </svg>
-                      </div>
-                    )}
-                  </div>
-                  <p className={`mt-4 text-center font-medium ${isScanning ? 'text-brand-blue' : scanComplete ? 'text-brand-red' : 'text-foreground-muted'}`}>
-                    {isScanning ? 'Scanning fingerprint...' : scanComplete ? `${scanResult?.action === 'time_out' ? 'Time Out' : 'Time In'} recorded!` : 'Tap to scan fingerprint'}
-                  </p>
-                  {scanComplete && (
-                    <div className="mt-4 p-3 rounded-lg bg-brand-red/10 border border-brand-red/30 w-full">
-                      <p className="text-sm text-foreground-muted">{session?.user?.name}</p>
-                      <p className="text-sm text-brand-red">{new Date().toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit' })}</p>
+              {/* Clock In / Clock Out — shown for today */}
+              {isToday && (() => {
+                const myRecord = records.find(r => r.userId === session?.user?.id);
+                const isClockedIn = !!(myRecord?.timeIn && !myRecord?.timeOut);
+                const isComplete = !!(myRecord?.timeIn && myRecord?.timeOut);
+                return isComplete ? (
+                  <div className="flex flex-col items-center py-5 mb-4">
+                    <div className="w-14 h-14 rounded-full bg-emerald-500/15 flex items-center justify-center mb-3">
+                      <svg className="w-7 h-7 text-emerald-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                      </svg>
                     </div>
-                  )}
-                </div>
-              ) : (
+                    <p className="font-semibold text-foreground">Attendance complete</p>
+                    <p className="text-sm text-foreground-muted mt-1">
+                      {formatTime(myRecord?.timeIn ?? null)} – {formatTime(myRecord?.timeOut ?? null)}
+                    </p>
+                    {isAdmin && <div className="border-t border-border w-full mt-5" />}
+                  </div>
+                ) : (
+                  <div className="mb-4">
+                    <button
+                      onClick={handleTimeClock}
+                      disabled={isClockingIn}
+                      className={`w-full py-5 rounded-xl text-base font-semibold transition-all disabled:opacity-60 flex flex-col items-center gap-1 ${
+                        isClockedIn
+                          ? 'bg-red-500/15 text-red-400 hover:bg-red-500/25 border border-red-500/30'
+                          : 'bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25 border border-emerald-500/30'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        {isClockingIn ? (
+                          <div className="w-5 h-5 border-2 border-current border-t-transparent rounded-full animate-spin" />
+                        ) : (
+                          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                          </svg>
+                        )}
+                        <span>{isClockingIn ? 'Recording...' : isClockedIn ? 'Clock Out' : 'Clock In'}</span>
+                      </div>
+                      {isClockedIn && myRecord?.timeIn && (
+                        <span className="text-xs opacity-60">Since {formatTime(myRecord.timeIn)}</span>
+                      )}
+                    </button>
+                    {isAdmin && <div className="border-t border-border mt-5" />}
+                  </div>
+                );
+              })()}
+
+              {/* Manual entry form — shown when manual mode is active */}
+              {(inputMethod === 'manual' || isAdmin) && (
                 <form onSubmit={handleManualEntry} className="space-y-4">
                   {isAdmin && (
-                    <div className="relative">
-                      <label className="block text-sm font-medium text-foreground-muted mb-2">Employee</label>
+                  <div className="relative">
+                    <label className="block text-sm font-medium text-foreground-muted mb-2">Employee</label>
                       <input
                         type="text"
                         className="input"
@@ -314,7 +382,7 @@ export default function AttendancePage() {
                           ))}
                         </div>
                       )}
-                    </div>
+                  </div>
                   )}
                   <div>
                     <label className="block text-sm font-medium text-foreground-muted mb-2">Date</label>
@@ -341,15 +409,20 @@ export default function AttendancePage() {
                         <option value="on_leave">On Leave</option>
                       </select>
                     </div>
-                    {isAdmin && (
-                      <div>
-                        <label className="block text-sm font-medium text-foreground-muted mb-2">Overtime (hrs)</label>
-                        <input type="number" min="0" step="0.5" value={manualForm.overtimeHours} onChange={(e) => setManualForm({ ...manualForm, overtimeHours: e.target.value })} className="input" />
-                      </div>
-                    )}
+                    <div>
+                      <label className="block text-sm font-medium text-foreground-muted mb-2">Overtime (hrs)</label>
+                      <input type="number" min="0" step="0.5" value={manualForm.overtimeHours} onChange={(e) => setManualForm({ ...manualForm, overtimeHours: e.target.value })} className="input" />
+                    </div>
                   </div>
-                  <button type="submit" className="btn-primary w-full">Save Entry</button>
-                  {manualRequiresApproval && (
+                  <div className="flex gap-2">
+                    {!isAdmin && (
+                      <button type="button" onClick={() => setInputMethod('biometric')} className="btn w-1/3 bg-background-secondary text-foreground-muted hover:bg-background-tertiary border border-border">
+                        Cancel
+                      </button>
+                    )}
+                    <button type="submit" className={`btn-primary ${!isAdmin ? 'w-2/3' : 'w-full'}`}>Save Entry</button>
+                  </div>
+                  {!isAdmin && manualRequiresApproval && (
                     <p className="text-xs text-amber-500 text-center">This entry will require supervisor approval.</p>
                   )}
                 </form>
@@ -382,94 +455,160 @@ export default function AttendancePage() {
                 )}
               </div>
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="badge badge-success">Present: {stats.present}</span>
-                <span className="badge badge-warning">Late: {stats.late}</span>
-                <span className="badge badge-error">Absent: {stats.absent}</span>
+                {isAdmin && (
+                  <>
+                    <span className="badge badge-success">Present: {stats.present}</span>
+                    <span className="badge badge-warning">Late: {stats.late}</span>
+                    <span className="badge badge-error">Absent: {stats.absent}</span>
+                  </>
+                )}
               </div>
             </div>
 
-            <div className="flex gap-2 mb-4">
-              <div className="flex-1 relative">
-                <svg className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-foreground-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                </svg>
-                <input type="text" placeholder="Search employee..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="input pl-9 text-sm" />
-              </div>
-              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="input w-auto text-sm">
-                <option value="">All</option>
-                <option value="present">Present</option>
-                <option value="late">Late</option>
-                <option value="absent">Absent</option>
-              </select>
-            </div>
+            {/* Admin view — search, filter, full table */}
+            {isAdmin && (
+              <>
+                <div className="flex gap-2 mb-4">
+                  <div className="flex-1 relative">
+                    <svg className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-foreground-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                    </svg>
+                    <input type="text" placeholder="Search employee..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="input pl-9 text-sm" />
+                  </div>
+                  <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="input w-auto text-sm">
+                    <option value="">All</option>
+                    <option value="present">Present</option>
+                    <option value="late">Late</option>
+                    <option value="absent">Absent</option>
+                  </select>
+                </div>
 
-            {isLoading ? (
-              <div className="space-y-3">{Array.from({ length: 5 }).map((_, i) => <div key={i} className="h-12 rounded-lg bg-background-secondary animate-pulse" />)}</div>
-            ) : (
-              <div className="overflow-x-auto -mx-2">
-                <table className="w-full min-w-[560px]">
-                  <thead>
-                    <tr className="border-b border-border">
-                      <th className="text-left py-3 px-3 text-sm font-medium text-foreground-muted">Employee</th>
-                      <th className="text-left py-3 px-3 text-sm font-medium text-foreground-muted hidden sm:table-cell">ID</th>
-                      <th className="text-left py-3 px-3 text-sm font-medium text-foreground-muted">Time In</th>
-                      <th className="text-left py-3 px-3 text-sm font-medium text-foreground-muted">Time Out</th>
-                      <th className="text-left py-3 px-3 text-sm font-medium text-foreground-muted hidden md:table-cell">Method</th>
-                      <th className="text-left py-3 px-3 text-sm font-medium text-foreground-muted">Status</th>
-                      {isAdmin && <th className="text-left py-3 px-3 text-sm font-medium text-foreground-muted">Approval</th>}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredRecords.length === 0 ? (
-                      <tr><td colSpan={isAdmin ? 7 : 6} className="py-8 text-center text-foreground-muted">No attendance records for this date.</td></tr>
-                    ) : (
-                      filteredRecords.map((record) => (
-                        <tr key={record.id} className="border-b border-border/50 hover:bg-background-secondary transition-colors">
-                          <td className="py-3 px-3">
-                            <div className="flex items-center gap-2">
-                              <div className="w-8 h-8 rounded-full bg-gradient-to-br from-brand-red to-brand-blue flex items-center justify-center flex-shrink-0">
-                                <span className="text-white text-xs font-medium">{record.user?.firstName?.[0]}{record.user?.lastName?.[0]}</span>
-                              </div>
-                              <span className="font-medium text-foreground text-sm">{record.user?.firstName} {record.user?.lastName}</span>
-                            </div>
-                          </td>
-                          <td className="py-3 px-3 text-foreground-muted font-mono text-xs hidden sm:table-cell">{record.user?.employeeId}</td>
-                          <td className="py-3 px-3 text-foreground text-sm">{formatTime(record.timeIn)}</td>
-                          <td className="py-3 px-3 text-foreground-muted text-sm">{formatTime(record.timeOut)}</td>
-                          <td className="py-3 px-3 hidden md:table-cell">
-                            <span className={`badge text-xs ${record.inputMethod === 'biometric' ? 'badge-success' : 'badge-warning'}`}>
-                              {record.inputMethod === 'biometric' ? '🔐 Bio' : '✏️ Manual'}
-                            </span>
-                          </td>
-                          <td className="py-3 px-3">
-                            <span className={`badge text-xs ${record.status === 'present' ? 'badge-success' : record.status === 'late' ? 'badge-warning' : 'badge-error'}`}>
-                              {record.status.replace('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase())}
-                            </span>
-                          </td>
-                          {isAdmin && (
-                            <td className="py-3 px-3">
-                              {record.approvalStatus === 'pending' ? (
-                                <div className="flex items-center gap-1">
-                                  <button onClick={() => handleApproval(record.id, 'approved')} title="Approve" className="p-1.5 rounded bg-green-500/10 text-green-500 hover:bg-green-500/20 transition-colors">
-                                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" /></svg>
-                                  </button>
-                                  <button onClick={() => handleApproval(record.id, 'rejected')} title="Reject" className="p-1.5 rounded bg-red-500/10 text-red-400 hover:bg-red-500/20 transition-colors">
-                                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" /></svg>
-                                  </button>
-                                </div>
-                              ) : record.approvalStatus === 'rejected' ? (
-                                <span className="badge badge-error text-xs">Rejected</span>
-                              ) : (
-                                <span className="text-xs text-foreground-muted">—</span>
-                              )}
-                            </td>
-                          )}
+                {isLoading ? (
+                  <div className="space-y-3">{Array.from({ length: 5 }).map((_, i) => <div key={i} className="h-12 rounded-lg bg-background-secondary animate-pulse" />)}</div>
+                ) : (
+                  <div className="overflow-x-auto -mx-2">
+                    <table className="w-full min-w-[560px]">
+                      <thead>
+                        <tr className="border-b border-border">
+                          <th className="text-left py-3 px-3 text-sm font-medium text-foreground-muted">Employee</th>
+                          <th className="text-left py-3 px-3 text-sm font-medium text-foreground-muted hidden sm:table-cell">ID</th>
+                          <th className="text-left py-3 px-3 text-sm font-medium text-foreground-muted">Time In</th>
+                          <th className="text-left py-3 px-3 text-sm font-medium text-foreground-muted">Time Out</th>
+                          <th className="text-left py-3 px-3 text-sm font-medium text-foreground-muted hidden md:table-cell">Method</th>
+                          <th className="text-left py-3 px-3 text-sm font-medium text-foreground-muted">Status</th>
+                          <th className="text-left py-3 px-3 text-sm font-medium text-foreground-muted">Approval</th>
                         </tr>
-                      ))
+                      </thead>
+                      <tbody>
+                        {filteredRecords.length === 0 ? (
+                          <tr><td colSpan={7} className="py-8 text-center text-foreground-muted">No attendance records for this date.</td></tr>
+                        ) : (
+                          filteredRecords.map((record) => (
+                            <tr key={record.id} className="border-b border-border/50 hover:bg-background-secondary transition-colors">
+                              <td className="py-3 px-3">
+                                <div className="flex items-center gap-2">
+                                  <div className="w-8 h-8 rounded-full bg-gradient-to-br from-brand-red to-brand-blue flex items-center justify-center flex-shrink-0">
+                                    <span className="text-white text-xs font-medium">{record.user?.firstName?.[0]}{record.user?.lastName?.[0]}</span>
+                                  </div>
+                                  <span className="font-medium text-foreground text-sm">{record.user?.firstName} {record.user?.lastName}</span>
+                                </div>
+                              </td>
+                              <td className="py-3 px-3 text-foreground-muted font-mono text-xs hidden sm:table-cell">{record.user?.employeeId}</td>
+                              <td className="py-3 px-3 text-foreground text-sm">{formatTime(record.timeIn)}</td>
+                              <td className="py-3 px-3 text-foreground-muted text-sm">{formatTime(record.timeOut)}</td>
+                              <td className="py-3 px-3 hidden md:table-cell">
+                                <span className={`badge text-xs ${record.inputMethod === 'biometric' ? 'badge-success' : 'badge-warning'}`}>
+                                  {record.inputMethod === 'biometric' ? '🔐 Bio' : '✏️ Manual'}
+                                </span>
+                              </td>
+                              <td className="py-3 px-3">
+                                <span className={`badge text-xs ${record.status === 'present' ? 'badge-success' : record.status === 'late' ? 'badge-warning' : 'badge-error'}`}>
+                                  {record.status.replace('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase())}
+                                </span>
+                              </td>
+                              <td className="py-3 px-3">
+                                {record.approvalStatus === 'pending' ? (
+                                  <div className="flex items-center gap-1">
+                                    <button onClick={() => handleApproval(record.id, 'approved')} title="Approve" className="p-1.5 rounded bg-green-500/10 text-green-500 hover:bg-green-500/20 transition-colors">
+                                      <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" /></svg>
+                                    </button>
+                                    <button onClick={() => handleApproval(record.id, 'rejected')} title="Reject" className="p-1.5 rounded bg-red-500/10 text-red-400 hover:bg-red-500/20 transition-colors">
+                                      <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" /></svg>
+                                    </button>
+                                  </div>
+                                ) : record.approvalStatus === 'rejected' ? (
+                                  <span className="badge badge-error text-xs">Rejected</span>
+                                ) : (
+                                  <span className="text-xs text-foreground-muted">—</span>
+                                )}
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </>
+            )}
+
+            {/* Employee view — single record card */}
+            {!isAdmin && (
+              isLoading ? (
+                <div className="space-y-3">
+                  <div className="h-8 w-24 rounded-lg bg-background-secondary animate-pulse" />
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="h-20 rounded-lg bg-background-secondary animate-pulse" />
+                    <div className="h-20 rounded-lg bg-background-secondary animate-pulse" />
+                  </div>
+                </div>
+              ) : records.length === 0 ? (
+                <div className="flex flex-col items-center py-10 text-center">
+                  <div className="w-14 h-14 rounded-full bg-background-secondary flex items-center justify-center mb-3">
+                    <svg className="w-7 h-7 text-foreground-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                  </div>
+                  <p className="font-medium text-foreground">No record for this day</p>
+                  <p className="text-sm text-foreground-muted mt-1">Use the Time Clock to clock in</p>
+                </div>
+              ) : records.map((record) => (
+                <div key={record.id} className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <span className={`badge text-sm px-3 py-1 ${record.status === 'present' ? 'badge-success' : record.status === 'late' ? 'badge-warning' : 'badge-error'}`}>
+                      {record.status.replace('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase())}
+                    </span>
+                    {record.approvalStatus === 'pending' && (
+                      <span className="badge badge-warning text-xs">Pending Approval</span>
                     )}
-                  </tbody>
-                </table>
-              </div>
+                    {record.approvalStatus === 'rejected' && (
+                      <span className="badge badge-error text-xs">Rejected</span>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="p-4 rounded-xl bg-background-secondary">
+                      <p className="text-xs text-foreground-muted mb-1">Time In</p>
+                      <p className="text-xl font-bold text-foreground font-mono">{formatTime(record.timeIn)}</p>
+                    </div>
+                    <div className="p-4 rounded-xl bg-background-secondary">
+                      <p className="text-xs text-foreground-muted mb-1">Time Out</p>
+                      <p className={`text-xl font-bold font-mono ${record.timeOut ? 'text-foreground' : 'text-foreground-muted'}`}>
+                        {formatTime(record.timeOut)}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-3 pt-1">
+                    <span className={`badge text-xs ${record.inputMethod === 'biometric' ? 'badge-success' : 'badge-warning'}`}>
+                      {record.inputMethod === 'biometric' ? '🔐 Biometric' : '✏️ Manual'}
+                    </span>
+                    {record.overtimeHours > 0 && (
+                      <span className="badge badge-info text-xs">OT: {record.overtimeHours.toFixed(1)}h</span>
+                    )}
+                  </div>
+                </div>
+              ))
             )}
           </div>
         </div>

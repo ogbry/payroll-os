@@ -54,7 +54,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const parsed = patchSchema.safeParse(body);
   if (!parsed.success) return badRequest(parsed.error.issues[0].message);
 
-  const updated = await prisma.payrollPeriod.update({ where: { id }, data: parsed.data });
+  const updated = await prisma.payrollPeriod.update({ where: { id, companyId }, data: parsed.data });
   return ok(updated);
 }
 
@@ -71,6 +71,6 @@ export async function DELETE(_: NextRequest, { params }: { params: Promise<{ id:
   if (!existing) return notFound("Payroll period not found");
   if (existing.status !== "draft") return badRequest("Only draft periods can be deleted.");
 
-  await prisma.payrollPeriod.delete({ where: { id } });
+  await prisma.payrollPeriod.delete({ where: { id, companyId } });
   return ok({ deleted: true });
 }

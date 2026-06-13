@@ -1,18 +1,81 @@
-# PayrollOS — Deployment (Dokploy on Hetzner VPS)
+# PayrollOS — Deployment
 
-Everything — Next.js app + PostgreSQL — runs on your Hetzner VPS via Dokploy.
-You can access it via IP address now and attach a domain later with zero changes to the code.
-
----
-
-## Prerequisites
-
-- Dokploy running on your VPS (its own UI is usually on port `3000` — Dokploy will proxy your app on a different port or domain)
-- Your code pushed to a GitHub/GitLab repo
+Two-part setup: **Next.js app on Vercel** + **PostgreSQL on your VPS**.
 
 ---
 
-## Step 1 — Push code to GitHub
+## Architecture
+
+```
+Browser → Vercel (Next.js app + API routes) → VPS (PostgreSQL)
+```
+
+Vercel runs everything — pages and API routes (as serverless functions).
+Your VPS only needs to run PostgreSQL and be reachable from Vercel.
+
+---
+
+## Part 1 — Prepare your VPS (PostgreSQL)
+
+### 1a — Install PostgreSQL (if not already)
+
+```bash
+sudo apt update && sudo apt install -y postgresql postgresql-contrib
+sudo systemctl enable postgresql && sudo systemctl start postgresql
+```
+
+### 1b — Create the database and user
+
+```bash
+sudo -u postgres psql
+```
+
+```sql
+CREATE USER pms_user WITH PASSWORD 'Str0ngP@ssword!';
+CREATE DATABASE pms_db OWNER pms_user;
+GRANT ALL PRIVILEGES ON DATABASE pms_db TO pms_user;
+\q
+```
+
+### 1c — Allow external connections
+
+Edit `/etc/postgresql/<version>/main/postgresql.conf`:
+```
+listen_addresses = '*'
+```
+
+Edit `/etc/postgresql/<version>/main/pg_hba.conf` — add this line:
+```
+host    pms_db    pms_user    0.0.0.0/0    scram-sha-256
+```
+
+Then restart:
+```bash
+sudo systemctl restart postgresql
+```
+
+### 1d — Open the firewall port
+
+```bash
+sudo ufw allow 5432/tcp
+```
+
+> **Security note:** `0.0.0.0/0` allows any IP. For tighter security, whitelist only
+> Vercel's IP ranges or use a VPN tunnel. Fine for now, revisit before going to production.
+
+### 1e — Test the connection from your local machine
+
+```bash
+psql "postgresql://pms_user:Str0ngP@ssword!@YOUR_VPS_IP:5432/pms_db"
+```
+
+If it connects, the VPS is ready.
+
+---
+
+## Part 2 — Deploy to Vercel
+
+### 2a — Push code to GitHub
 
 ```bash
 git add .
@@ -21,108 +84,91 @@ git remote add origin https://github.com/ogbry/payroll-os.git
 git push -u origin main
 ```
 
----
+### 2b — Import project on Vercel
 
-## Step 2 — Create a PostgreSQL database in Dokploy
+1. Go to [vercel.com](https://vercel.com) → **Add New Project**
+2. Import your GitHub repo (`ogbry/payroll-os`)
+3. Framework preset: **Next.js** (auto-detected)
+4. Leave build settings as default — do **not** add a Dockerfile, Vercel builds it natively
 
-1. Dokploy UI → your project → **Add Service** → **Database** → **PostgreSQL**
-2. Set:
-   - Username: `pms_user`
-   - Password: anything strong, e.g. `Str0ngP@ssword!`
-   - Database: `pms_db`
-3. Save — Dokploy gives you an **internal hostname** like `payrollos-postgres` and a connection string. Copy it.
+### 2c — Set Environment Variables
 
----
+In Vercel → your project → **Settings → Environment Variables**, add:
 
-## Step 3 — Create the App in Dokploy
+| Variable | Value |
+|----------|-------|
+| `DATABASE_URL` | `postgresql://pms_user:Str0ngP@ssword!@YOUR_VPS_IP:5432/pms_db?schema=public` |
+| `AUTH_SECRET` | generate below |
+| `NEXTAUTH_URL` | `https://your-domain.com` (your Vercel domain) |
+| `NODE_ENV` | `production` |
 
-1. Same project → **Add Service** → **Application**
-2. Source: **GitHub** → select your repo → branch `main`
-3. Build type: **Dockerfile**
-4. In **Advanced / Build settings**, set:
-   - **Dockerfile target**: `runner`
-
----
-
-## Step 4 — Set Environment Variables
-
-In your app → **Environment** tab, add these (no quotes):
-
-```env
-DATABASE_URL=postgresql://pms_user:Str0ngP@ssword!@payrollos-postgres:5432/pms_db?schema=public
-AUTH_SECRET=<generate below>
-NEXTAUTH_URL=http://<your-vps-ip>:3000
-NODE_ENV=production
-```
-
-**Generate AUTH_SECRET** — run this on your local machine or any Linux terminal:
+**Generate AUTH_SECRET:**
 ```bash
 openssl rand -base64 32
 ```
 
-> **No domain yet?** Set `NEXTAUTH_URL=http://YOUR_VPS_IP:3000` — it works fine.
-> When you add a domain later, just update this one variable and redeploy.
+### 2d — Run the database migration
 
----
+After the first deploy, open Vercel → your project → **Functions** tab, or run locally pointing at the VPS database:
 
-## Step 5 — Run the Database Migration
-
-Before starting the app, run migrations once.
-
-In Dokploy → your app → **Terminal** tab:
 ```bash
-npx prisma migrate deploy
+DATABASE_URL="postgresql://pms_user:Str0ngP@ssword!@YOUR_VPS_IP:5432/pms_db?schema=public" npx prisma migrate deploy
 ```
 
-Or add a **startup command** in Dokploy that runs migrations automatically before each deploy:
-```bash
-npx prisma migrate deploy && node server.js
-```
+Or run it from your local machine — Prisma just needs network access to the VPS.
+
+### 2e — Deploy
+
+Click **Deploy**. Vercel will build and go live at `your-project.vercel.app`.
 
 ---
 
-## Step 6 — Deploy
+## Part 3 — Attach your domain
 
-Click **Deploy** in Dokploy. It will:
-1. Clone your repo
-2. Build the Docker image (`runner` target)
-3. Start the container
-4. Expose it on the configured port
-
-Access your app at: `http://YOUR_VPS_IP:3000`
-
----
-
-## Step 7 — Create the first Super Admin account
-
-Open `http://YOUR_VPS_IP:3000/register` in your browser and register the first company + admin account.
-
----
-
-## Adding a domain later (when ready)
-
-1. Point your domain's **A record** → your Hetzner VPS IP (at your domain registrar)
-2. In Dokploy → your app → **Domains** tab → add your domain → enable **HTTPS** (Let's Encrypt auto-configured)
+1. Vercel → your project → **Settings → Domains** → add your domain
+2. Vercel shows you DNS records — add them at your domain registrar:
+   - **A record**: `@` → Vercel IP (shown in dashboard)
+   - or **CNAME**: `www` → `cname.vercel-dns.com`
 3. Update the environment variable:
    ```
    NEXTAUTH_URL=https://your-domain.com
    ```
-4. Click **Redeploy** — done.
+4. Vercel auto-provisions SSL (Let's Encrypt) — usually takes < 2 minutes
+
+---
+
+## Part 4 — Create the first Super Admin
+
+Open `https://your-domain.com/register` and register the first company + admin account.
 
 ---
 
 ## Updating the app
 
 ```bash
-# Local machine — after any code changes:
 git add .
 git commit -m "describe your change"
 git push
 ```
 
-Then in Dokploy → **Redeploy** (or enable the GitHub webhook for automatic deploys on push).
+Vercel auto-deploys on every push to `main`. If a deploy adds new Prisma migrations, run:
 
-Migrations run automatically if you set the startup command in Step 5, otherwise run them manually in the terminal after each deploy that adds migrations.
+```bash
+DATABASE_URL="postgresql://..." npx prisma migrate deploy
+```
+
+---
+
+## Connection pooling (recommended before scaling)
+
+Vercel serverless functions open a new DB connection on every request. Under load this can
+exhaust PostgreSQL's connection limit. Add **PgBouncer** on your VPS:
+
+```bash
+sudo apt install -y pgbouncer
+```
+
+Then point `DATABASE_URL` at PgBouncer (port `6432`) instead of Postgres directly, and append `?pgbouncer=true&connection_limit=1` to the URL.
 
 ---
 
@@ -131,6 +177,7 @@ Migrations run automatically if you set the startup command in Step 5, otherwise
 | Task | Command |
 |------|---------|
 | Generate AUTH_SECRET | `openssl rand -base64 32` |
-| Check migration status | `npx prisma migrate status` |
-| Browse database visually | `npx prisma studio` (run locally with VPS `DATABASE_URL`) |
+| Run migrations (remote DB) | `DATABASE_URL="postgresql://..." npx prisma migrate deploy` |
+| Check migration status | `DATABASE_URL="postgresql://..." npx prisma migrate status` |
+| Browse DB visually | `DATABASE_URL="postgresql://..." npx prisma studio` |
 | TypeScript check before push | `npx tsc --noEmit` |

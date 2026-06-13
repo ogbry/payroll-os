@@ -59,7 +59,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (password) updateData.password = await bcrypt.hash(password, 12);
   if (dateHired) updateData.dateHired = new Date(dateHired);
 
-  const updated = await prisma.user.update({ where: { id }, data: updateData });
+  const updated = await prisma.user.update({ where: { id, companyId }, data: updateData });
   const { password: _, ...sanitized } = updated;
   return ok(sanitized);
 }
@@ -77,7 +77,7 @@ export async function DELETE(_: NextRequest, { params }: { params: Promise<{ id:
   if (!existing) return notFound("Employee not found");
 
   // Soft-delete by setting status to inactive
-  const updated = await prisma.user.update({ where: { id }, data: { status: "inactive" } });
+  const updated = await prisma.user.update({ where: { id, companyId }, data: { status: "inactive" } });
   const { password, ...sanitized } = updated;
   return ok(sanitized);
 }

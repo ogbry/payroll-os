@@ -201,15 +201,15 @@ export default function SettingsPage() {
                 <div className="grid md:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-sm font-medium text-foreground-muted mb-2">Max Cash Advance (Regular)</label>
-                    <div className="relative"><span className="absolute left-3 top-1/2 -translate-y-1/2 text-foreground-muted">₱</span><input type="number" value={settings.maxCashAdvanceRegular} onChange={(e) => set('maxCashAdvanceRegular')(Number(e.target.value))} className="input pl-8" /></div>
+                    <div className="relative"><span className="absolute left-3 top-1/2 -translate-y-1/2 text-foreground-muted">₱</span><input type="number" value={settings.maxCashAdvanceRegular} onChange={(e) => set('maxCashAdvanceRegular')(Number(e.target.value))} className="input pl-10" /></div>
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-foreground-muted mb-2">Max Cash Advance (Contractual)</label>
-                    <div className="relative"><span className="absolute left-3 top-1/2 -translate-y-1/2 text-foreground-muted">₱</span><input type="number" value={settings.maxCashAdvanceContractual} onChange={(e) => set('maxCashAdvanceContractual')(Number(e.target.value))} className="input pl-8" /></div>
+                    <div className="relative"><span className="absolute left-3 top-1/2 -translate-y-1/2 text-foreground-muted">₱</span><input type="number" value={settings.maxCashAdvanceContractual} onChange={(e) => set('maxCashAdvanceContractual')(Number(e.target.value))} className="input pl-10" /></div>
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-foreground-muted mb-2">Max Salary Loan</label>
-                    <div className="relative"><span className="absolute left-3 top-1/2 -translate-y-1/2 text-foreground-muted">₱</span><input type="number" value={settings.maxSalaryLoan} onChange={(e) => set('maxSalaryLoan')(Number(e.target.value))} className="input pl-8" /></div>
+                    <div className="relative"><span className="absolute left-3 top-1/2 -translate-y-1/2 text-foreground-muted">₱</span><input type="number" value={settings.maxSalaryLoan} onChange={(e) => set('maxSalaryLoan')(Number(e.target.value))} className="input pl-10" /></div>
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-foreground-muted mb-2">Loan Interest Rate (%/month)</label>

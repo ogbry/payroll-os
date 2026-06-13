@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSession, ok, unauthorized, badRequest, isManager } from "@/lib/api";
+import { rateLimit } from "@/lib/rate-limit";
 import { z } from "zod";
 
 const createRequestSchema = z.object({
@@ -57,6 +58,9 @@ export async function POST(req: NextRequest) {
   const session = await getSession();
   if (!session) return unauthorized();
   try {
+
+  const rl = rateLimit(`request:${session.user.id}`, { limit: 20, windowSec: 3600 });
+  if (!rl.success) return badRequest("Too many requests submitted. Try again later.");
 
   const { companyId, id: userId } = session.user;
   const body = await req.json();
