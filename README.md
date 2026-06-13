@@ -126,8 +126,3 @@ Configure your company's payroll and HR rules:
 
 View your employee details and compensation. Update your name, department, and position. Change your password under the **Change Password** section — you'll need your current password to confirm.
 
----
-
-## Deployment
-
-See [DEPLOY.md](./DEPLOY.md) for instructions on deploying with Vercel + PostgreSQL on a VPS.
