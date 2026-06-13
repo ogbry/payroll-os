@@ -1,6 +1,7 @@
 ﻿'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { useSession } from 'next-auth/react';
 import { useToast } from '@/lib/toast';
 
@@ -249,8 +250,8 @@ export default function RequestsPage() {
       )}
 
       {/* New Request Modal */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+      {isModalOpen && createPortal(
+        <div className="fixed inset-0 z-[300] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
           <div className="modal-card w-full max-w-lg max-h-[90vh] overflow-y-auto animate-fade-in">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-semibold text-foreground">New Request</h3>
@@ -315,7 +316,7 @@ export default function RequestsPage() {
                     <label className="block text-sm font-medium text-foreground-muted mb-2">Loan Amount (₱)</label>
                     <input type="number" className="input" placeholder="20000" min="1000" max="50000" value={loanForm.loanAmount} onChange={(e) => setLoanForm({ ...loanForm, loanAmount: e.target.value })} required />
                   </div>
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label className="block text-sm font-medium text-foreground-muted mb-2">Loan Term</label>
                       <select className="input" value={loanForm.loanTerm} onChange={(e) => setLoanForm({ ...loanForm, loanTerm: e.target.value })}>
@@ -351,7 +352,8 @@ export default function RequestsPage() {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

@@ -1,6 +1,7 @@
 ﻿'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { useToast } from '@/lib/toast';
 import type { PayrollPeriod, PayrollRecord } from '@/types';
 
@@ -206,7 +207,7 @@ export default function PayrollPage() {
 
                 {/* Summary totals */}
                 {selectedPeriod.records && selectedPeriod.records.length > 0 && periodTotals && (
-                  <div className="grid grid-cols-3 gap-3 mt-4 pt-4 border-t border-border">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4 pt-4 border-t border-border">
                     <div className="p-3 rounded-lg bg-background-secondary">
                       <p className="text-xs text-foreground-muted">Gross Pay</p>
                       <p className="font-bold text-foreground">{peso(periodTotals.grossPay)}</p>
@@ -261,8 +262,8 @@ export default function PayrollPage() {
       </div>
 
       {/* Create Period Modal */}
-      {isCreateOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+      {isCreateOpen && createPortal(
+        <div className="fixed inset-0 z-[300] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
           <div className="modal-card w-full max-w-md animate-fade-in">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-semibold text-foreground">New Pay Period</h3>
@@ -293,7 +294,8 @@ export default function PayrollPage() {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

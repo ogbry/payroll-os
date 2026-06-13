@@ -102,7 +102,7 @@ Once a period is finalized, employees can view and print their payslip from **My
 
 ### Employees *(Admin / Super Admin only)*
 
-Manage your workforce — add, edit, and deactivate employees. When adding a new employee you can set a custom password or leave it blank to use the default (`changeme123`).
+Manage your workforce — add, edit, and deactivate employees. When adding a new employee you can set a custom password or leave it blank — a default password will be assigned that you can share with the employee so they can log in and change it.
 
 Fields per employee: name, email, role, employment type, department, position, date hired, salary rates.
 

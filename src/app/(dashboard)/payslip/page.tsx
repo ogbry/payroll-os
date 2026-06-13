@@ -232,7 +232,7 @@ export default function PayslipPage() {
 
               {/* Summary footer */}
               <div className="card">
-                <div className="grid grid-cols-3 gap-4 text-center">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-center">
                   <div>
                     <p className="text-xs text-foreground-muted mb-1">Gross Pay</p>
                     <p className="font-bold text-foreground">{peso(selected.grossPay)}</p>

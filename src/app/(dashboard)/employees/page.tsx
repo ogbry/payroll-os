@@ -1,6 +1,7 @@
 ﻿'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useSession } from 'next-auth/react';
 import { ROLE_DISPLAY_NAMES, ROLE_COLORS, UserRole } from '@/types';
 import { useToast } from '@/lib/toast';
@@ -323,8 +324,8 @@ export default function EmployeesPage() {
       )}
 
       {/* Add Employee Modal */}
-      {isAddOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+      {isAddOpen && createPortal(
+        <div className="fixed inset-0 z-[300] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
           <div className="modal-card w-full max-w-lg max-h-[90vh] overflow-y-auto animate-fade-in">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-semibold text-foreground">Add New Employee</h3>
@@ -343,12 +344,13 @@ export default function EmployeesPage() {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Edit Employee Modal */}
-      {editEmployee && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+      {editEmployee && createPortal(
+        <div className="fixed inset-0 z-[300] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
           <div className="modal-card w-full max-w-lg max-h-[90vh] overflow-y-auto animate-fade-in">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-semibold text-foreground">Edit Employee</h3>
@@ -366,12 +368,13 @@ export default function EmployeesPage() {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Deactivate Confirmation */}
-      {deleteId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+      {deleteId && createPortal(
+        <div className="fixed inset-0 z-[300] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
           <div className="modal-card w-full max-w-sm animate-fade-in">
             <h3 className="text-lg font-semibold text-foreground mb-2">Deactivate Employee?</h3>
             <p className="text-sm text-foreground-muted mb-6">This will set the employee status to inactive. You can re-activate them by editing the employee later.</p>
@@ -380,7 +383,8 @@ export default function EmployeesPage() {
               <button onClick={handleDeactivate} className="flex-1 px-4 py-2 rounded-xl bg-red-500 text-white font-medium hover:bg-red-600 transition-colors">Deactivate</button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
@@ -400,7 +404,7 @@ function EmployeeFormFields({ form, onChange, showStatus, showPassword }: { form
 
   return (
     <>
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
           <label className="block text-sm font-medium text-foreground-muted mb-2">First Name</label>
           <input type="text" className="input" placeholder="Juan" value={form.firstName} onChange={set('firstName')} required />
@@ -421,7 +425,7 @@ function EmployeeFormFields({ form, onChange, showStatus, showPassword }: { form
             <input
               type={showPw ? 'text' : 'password'}
               className="input pr-10"
-              placeholder="Leave blank to use default: changeme123"
+              placeholder="Leave blank to use system default"
               value={form.password ?? ''}
               onChange={set('password')}
             />
@@ -437,10 +441,10 @@ function EmployeeFormFields({ form, onChange, showStatus, showPassword }: { form
               )}
             </button>
           </div>
-          <p className="text-xs text-foreground-muted mt-1">Default password: <span className="font-mono text-amber-500">changeme123</span></p>
+          <p className="text-xs text-foreground-muted mt-1">Leave blank to use the system default password.</p>
         </div>
       )}
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
           <label className="block text-sm font-medium text-foreground-muted mb-2">Department</label>
           <input type="text" className="input" placeholder="Sales" value={form.department} onChange={set('department')} />
@@ -450,7 +454,7 @@ function EmployeeFormFields({ form, onChange, showStatus, showPassword }: { form
           <input type="text" className="input" placeholder="Pharmacy Assistant" value={form.position} onChange={set('position')} />
         </div>
       </div>
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
           <label className="block text-sm font-medium text-foreground-muted mb-2">Role</label>
           <select className="input" value={form.role} onChange={set('role')}>
@@ -478,7 +482,7 @@ function EmployeeFormFields({ form, onChange, showStatus, showPassword }: { form
           </select>
         </div>
       )}
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div>
           <label className="block text-sm font-medium text-foreground-muted mb-2">Basic Salary (₱)</label>
           <input type="number" className="input" placeholder="15000" value={form.basicSalary} onChange={set('basicSalary')} />

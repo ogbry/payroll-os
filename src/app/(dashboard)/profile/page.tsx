@@ -145,7 +145,7 @@ export default function ProfilePage() {
 
         {isEditing ? (
           <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-foreground-muted mb-2">First Name</label>
                 <input type="text" className="input" value={editForm.firstName}
@@ -157,7 +157,7 @@ export default function ProfilePage() {
                   onChange={(e) => setEditForm({ ...editForm, lastName: e.target.value })} />
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-foreground-muted mb-2">Department</label>
                 <input type="text" className="input" value={editForm.department}
@@ -204,7 +204,7 @@ export default function ProfilePage() {
       {(profile?.basicSalary ?? 0) > 0 && (
         <div className="card">
           <h3 className="text-base font-semibold text-foreground mb-4">Compensation</h3>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="p-3 rounded-lg bg-background-secondary">
               <p className="text-xs text-foreground-muted mb-1">Basic Salary</p>
               <p className="text-sm font-bold text-emerald-500">

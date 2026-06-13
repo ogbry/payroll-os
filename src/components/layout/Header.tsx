@@ -130,7 +130,7 @@ export default function Header({ onMenuClick, title }: HeaderProps) {
                 <>
                   <div className="fixed inset-0 z-40" onClick={() => setShowNotifications(false)} />
                   <div
-                    className="absolute right-0 top-full mt-2 w-72 rounded-2xl shadow-2xl z-50 overflow-hidden animate-fade-in"
+                    className="absolute right-0 top-full mt-2 w-72 max-w-[calc(100vw-1rem)] rounded-2xl shadow-2xl z-50 overflow-hidden animate-fade-in"
                     style={{ background: '#0e0e1c', border: '1px solid rgba(255,255,255,0.09)' }}
                   >
                     <div className="px-4 py-3.5" style={{ borderBottom: '1px solid rgba(255,255,255,0.07)', background: 'rgba(255,255,255,0.03)' }}>

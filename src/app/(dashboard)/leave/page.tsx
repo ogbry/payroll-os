@@ -1,6 +1,7 @@
 ﻿'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { useSession } from 'next-auth/react';
 import { useToast } from '@/lib/toast';
 import type { Request } from '@/types';
@@ -244,9 +245,9 @@ export default function LeavePage() {
       </div>
 
       {/* File Leave Modal */}
-      {isFormOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-          <div className="modal-card w-full max-w-md animate-fade-in">
+      {isFormOpen && createPortal(
+        <div className="fixed inset-0 z-[300] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+          <div className="modal-card w-full max-w-md max-h-[90vh] overflow-y-auto animate-fade-in">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-semibold text-foreground">File Leave Request</h3>
               <button onClick={() => setIsFormOpen(false)} className="p-2 rounded-lg hover:bg-background-tertiary transition-colors">
@@ -287,7 +288,8 @@ export default function LeavePage() {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
