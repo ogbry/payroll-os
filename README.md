@@ -1,4 +1,4 @@
-<!-- Payroll OS -->
+<!-- Payroll OS app -->
 # PayrollOS
 
 A multi-tenant SaaS payroll management system for Philippine companies. Handles attendance tracking, employee requests, leave management, and full payroll computation with SSS, PhilHealth, Pag-IBIG, and BIR TRAIN Law deductions.
