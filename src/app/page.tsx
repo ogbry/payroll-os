@@ -194,7 +194,7 @@ export default function LandingPage() {
             <span className="font-bold text-white text-lg tracking-tight">PayrollOS</span>
           </div>
           <div className="hidden md:flex items-center gap-8">
-            {["Features", "Pricing", "Docs"].map((item) => (
+            {["Features", "Docs"].map((item) => (
               <span key={item} className="text-sm text-white/50 hover:text-white/90 transition-colors cursor-pointer">{item}</span>
             ))}
           </div>
