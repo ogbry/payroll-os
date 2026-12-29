@@ -194,9 +194,13 @@ export default function LandingPage() {
             <span className="font-bold text-white text-lg tracking-tight">PayrollOS</span>
           </div>
           <div className="hidden md:flex items-center gap-8">
-            {["Features", "Docs"].map((item) => (
-              <span key={item} className="text-sm text-white/50 hover:text-white/90 transition-colors cursor-pointer">{item}</span>
-            ))}
+            {["Features", "Pricing", "Docs"].map((item) =>
+              item === "Pricing" ? (
+                <span key={item} aria-disabled="true" className="text-sm text-white/25 cursor-not-allowed select-none">{item}</span>
+              ) : (
+                <span key={item} className="text-sm text-white/50 hover:text-white/90 transition-colors cursor-pointer">{item}</span>
+              )
+            )}
           </div>
           <div className="flex items-center gap-3">
             <Link href="/login" className="text-sm text-white/60 hover:text-white transition-colors px-3 py-2">Sign in</Link>
